@@ -4,8 +4,8 @@ from typing import List
 
 from fastapi import APIRouter, Query
 
-from backend.app import database
-from backend.app.schemas import (
+from app import database
+from app.schemas import (
     DashboardSummary,
     DistributionItem,
     TimelineItem,

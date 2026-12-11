@@ -6,9 +6,9 @@ from pathlib import Path
 import pandas as pd
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from backend.app import database
-from backend.app.config import MAX_UPLOAD_MB, UPLOAD_DIR
-from backend.app.schemas import DatasetInfo, DatasetUploadResponse
+from app import database
+from app.config import MAX_UPLOAD_MB, UPLOAD_DIR
+from app.schemas import DatasetInfo, DatasetUploadResponse
 
 router = APIRouter()
 

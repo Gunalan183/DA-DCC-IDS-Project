@@ -2,9 +2,9 @@
 
 from fastapi import APIRouter
 
-from backend.app import state
-from backend.app.config import API_VERSION
-from backend.app.schemas import HealthResponse
+from app import state
+from app.config import API_VERSION
+from app.schemas import HealthResponse
 
 router = APIRouter()
 

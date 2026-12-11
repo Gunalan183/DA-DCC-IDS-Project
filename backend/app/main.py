@@ -7,9 +7,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app import database, state
-from backend.app.config import API_TITLE, API_VERSION
-from backend.app.routes import (
+from app import database, state
+from app.config import API_TITLE, API_VERSION
+from app.routes import (
     admin,
     dashboard,
     dataset,

@@ -4,10 +4,15 @@ Shared application state: loaded ML models.
 Populated once at startup by the FastAPI lifespan handler.
 """
 
+import sys
+from pathlib import Path
 from typing import Optional
 
-from backend.ml.decision_engine import DecisionEngine
-from backend.ml.preprocessor import TrafficPreprocessor
+# Add parent directory to path so we can import from ml/
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from ml.decision_engine import DecisionEngine
+from ml.preprocessor import TrafficPreprocessor
 
 # Loaded at application startup
 engine: Optional[DecisionEngine] = None
@@ -18,7 +23,7 @@ def load_models() -> None:
     """Load preprocessor + decision engine (classifier + OOD detector)."""
     global engine, preprocessor
 
-    from backend.app.config import MODEL_DIR
+    from app.config import MODEL_DIR
 
     preprocessor = TrafficPreprocessor.load(str(MODEL_DIR / "preprocessor.pkl"))
     engine = DecisionEngine.load(str(MODEL_DIR))

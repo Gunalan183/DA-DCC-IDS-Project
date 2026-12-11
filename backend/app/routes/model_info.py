@@ -5,9 +5,9 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from backend.app import state
-from backend.app.config import BASE_DIR
-from backend.app.schemas import MetricsResponse, ModelInfo
+from app import state
+from app.config import BASE_DIR
+from app.schemas import MetricsResponse, ModelInfo
 
 router = APIRouter()
 

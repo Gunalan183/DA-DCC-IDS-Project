@@ -4,8 +4,8 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from backend.app import database
-from backend.app.schemas import HistoryResponse, PredictionRecord
+from app import database
+from app.schemas import HistoryResponse, PredictionRecord
 
 router = APIRouter()
 

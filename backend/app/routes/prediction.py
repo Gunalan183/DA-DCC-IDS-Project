@@ -7,9 +7,9 @@ from typing import List
 import pandas as pd
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from backend.app import database, state
-from backend.app.config import MAX_BATCH_ROWS_RETURNED, MAX_UPLOAD_MB, UPLOAD_DIR
-from backend.app.schemas import (
+from app import database, state
+from app.config import MAX_BATCH_ROWS_RETURNED, MAX_UPLOAD_MB, UPLOAD_DIR
+from app.schemas import (
     BatchPredictResponse,
     PredictRequest,
     PredictionResult,
