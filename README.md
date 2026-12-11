@@ -27,7 +27,43 @@ This system analyzes network traffic and:
 
 ### Key Features
 
-✅ **LightGBM Classifier** for known attack detection  
+✅ **LightGBM Classifier** for known attack detection
+
+---
+
+## 🚀 Quick Start
+
+### Option 1: Automated Setup (Recommended)
+```powershell
+# Run the quick start script
+.\quick_start.ps1
+```
+
+### Option 2: Manual Setup
+See **[HOW_TO_RUN.md](HOW_TO_RUN.md)** for complete step-by-step instructions.
+
+### Quick Commands
+```powershell
+# 1. Activate virtual environment
+.\.venv\Scripts\Activate.ps1
+
+# 2. Start backend (Terminal 1)
+cd backend
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+# 3. Start frontend (Terminal 2)
+cd frontend
+npm run dev
+```
+
+**Access the application:**
+- 🎨 **Frontend Dashboard**: http://localhost:5173
+- 🔧 **Backend API**: http://localhost:8000
+- 📚 **API Documentation**: http://localhost:8000/docs
+
+---
+
+## 📋 More Features  
 ✅ **Simplified OOD Detection** using 3 signals (MSP, Mahalanobis, KNN)  
 ✅ **Three-Way Decision Engine** (LABEL/ABSTAIN/REJECT)  
 ✅ **FastAPI Backend** with REST API  
