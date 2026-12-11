@@ -42,6 +42,10 @@ backend/data/uploads/*.csv
 backend/models/*.pkl
 backend/models/*.json
 
+# Root level dataset files
+train_test_network.csv
+*.csv
+
 # Database
 *.db
 *.sqlite
