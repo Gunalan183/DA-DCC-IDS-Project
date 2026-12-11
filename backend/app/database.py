@@ -40,6 +40,62 @@ CREATE TABLE IF NOT EXISTS predictions (
 CREATE INDEX IF NOT EXISTS idx_predictions_timestamp ON predictions(timestamp);
 CREATE INDEX IF NOT EXISTS idx_predictions_decision  ON predictions(decision);
 CREATE INDEX IF NOT EXISTS idx_predictions_dataset   ON predictions(dataset_id);
+
+-- Phase 13 entities (paper-faithful schema on SQLite)
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'viewer',
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS model_versions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    version         TEXT NOT NULL,
+    track           TEXT NOT NULL,           -- closed_set | open_set | ood | fusion
+    artifact_path   TEXT NOT NULL,
+    metrics_json    TEXT,                    -- AUROC, F1, temperatures, weights
+    git_commit      TEXT,
+    created_at      TEXT NOT NULL,
+    is_active       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_model_versions_track ON model_versions(track, is_active);
+
+CREATE TABLE IF NOT EXISTS prediction_scores (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    prediction_id  INTEGER NOT NULL REFERENCES predictions(id),
+    msp            REAL,
+    cmaha          REAL,
+    energy         REAL,
+    knn            REAL,
+    rawmaha        REAL,
+    classmaha      REAL,
+    vim            REAL,
+    fused_ood      REAL
+);
+CREATE INDEX IF NOT EXISTS idx_prediction_scores_pred ON prediction_scores(prediction_id);
+
+CREATE TABLE IF NOT EXISTS experiments (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    description  TEXT,
+    config_json  TEXT,                       -- hyperparams, seeds, feature schema version
+    status       TEXT NOT NULL DEFAULT 'running',
+    metrics_json TEXT,
+    created_at   TEXT NOT NULL,
+    finished_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp  TEXT NOT NULL,
+    user       TEXT,
+    action     TEXT NOT NULL,                -- predict, upload, train, config_change
+    detail     TEXT,
+    ip         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_ts ON audit_logs(timestamp);
 """
 
 
@@ -280,3 +336,108 @@ def timeline(days: int = 30) -> List[dict]:
             (days,),
         ).fetchall()
     return [{"date": r["day"], "count": int(r["count"])} for r in reversed(rows)]
+
+
+# ----------------------------------------------------------------------
+# Phase 13 entities: users, model versions, prediction scores,
+# experiments, audit logs
+# ----------------------------------------------------------------------
+def insert_user(username: str, password_hash: str, role: str = "viewer") -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+            (username, password_hash, role, utc_now()),
+        )
+        return int(cur.lastrowid)
+
+
+def get_user(username: str) -> Optional[dict]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        return dict(row) if row else None
+
+
+def insert_model_version(version: str, track: str, artifact_path: str,
+                         metrics: Optional[dict] = None,
+                         git_commit: Optional[str] = None,
+                         is_active: bool = False) -> int:
+    import json as _json
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO model_versions (version, track, artifact_path, metrics_json, "
+            "git_commit, created_at, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (version, track, artifact_path,
+             _json.dumps(metrics) if metrics else None,
+             git_commit, utc_now(), int(is_active)),
+        )
+        return int(cur.lastrowid)
+
+
+def list_model_versions(track: Optional[str] = None) -> List[dict]:
+    with get_conn() as conn:
+        if track:
+            rows = conn.execute(
+                "SELECT * FROM model_versions WHERE track = ? ORDER BY id DESC",
+                (track,)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM model_versions ORDER BY id DESC").fetchall()
+        return [dict(r) for r in rows]
+
+
+def insert_prediction_scores(prediction_id: int, signals: dict) -> int:
+    """signals keys: msp, cmaha, energy, knn, rawmaha, classmaha, vim, fused_ood"""
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO prediction_scores (prediction_id, msp, cmaha, energy, knn, "
+            "rawmaha, classmaha, vim, fused_ood) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (prediction_id,
+             signals.get("msp"), signals.get("cmaha"), signals.get("energy"),
+             signals.get("knn"), signals.get("rawmaha"), signals.get("classmaha"),
+             signals.get("vim"), signals.get("fused_ood")),
+        )
+        return int(cur.lastrowid)
+
+
+def get_prediction_scores(prediction_id: int) -> Optional[dict]:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM prediction_scores WHERE prediction_id = ?",
+            (prediction_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def insert_experiment(name: str, description: Optional[str] = None,
+                      config: Optional[dict] = None) -> int:
+    import json as _json
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO experiments (name, description, config_json, status, created_at) "
+            "VALUES (?, ?, ?, 'running', ?)",
+            (name, description, _json.dumps(config) if config else None, utc_now()),
+        )
+        return int(cur.lastrowid)
+
+
+def finish_experiment(exp_id: int, status: str, metrics: Optional[dict] = None) -> None:
+    import json as _json
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE experiments SET status = ?, metrics_json = ?, finished_at = ? WHERE id = ?",
+            (status, _json.dumps(metrics) if metrics else None, utc_now(), exp_id),
+        )
+
+
+def list_experiments() -> List[dict]:
+    with get_conn() as conn:
+        rows = conn.execute("SELECT * FROM experiments ORDER BY id DESC").fetchall()
+        return [dict(r) for r in rows]
+
+
+def insert_audit_log(action: str, user: Optional[str] = None,
+                     detail: Optional[str] = None, ip: Optional[str] = None) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO audit_logs (timestamp, user, action, detail, ip) VALUES (?, ?, ?, ?, ?)",
+            (utc_now(), user, action, detail, ip),
+        )
+        return int(cur.lastrowid)

@@ -3,3 +3,60 @@
 body {
   @apply bg-slate-950 text-slate-100 antialiased;
 }
+
+::selection {
+  @apply bg-cyan-500/30 text-cyan-100;
+}
+
+/* Slim dark scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-slate-700;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Recharts polish */
+.recharts-cartesian-axis-tick text {
+  fill: #64748b;
+  font-size: 10px;
+}
+
+/* Page transition: fade + rise on route change */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.page-enter {
+  animation: page-in 0.35s ease-out both;
+}
+
+/* Top progress bar on route change */
+@keyframes top-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  60% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+.top-progress {
+  animation: top-progress 0.7s ease-in-out both;
+}

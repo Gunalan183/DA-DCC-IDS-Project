@@ -1,28 +1,51 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileUp, Loader2, UploadCloud } from 'lucide-react'
+import {
+  CheckCircle2,
+  FileSpreadsheet,
+  FileUp,
+  Loader2,
+  ScanSearch,
+  UploadCloud,
+  X,
+} from 'lucide-react'
 import { apiService } from '../services/api'
 import type { BatchPredictResponse } from '../types'
-import { Card, StatCard } from '../components/ui'
+import { Card } from '../components/ui'
+
+const STAGES = [
+  { icon: UploadCloud, label: 'Uploading & registering dataset' },
+  { icon: ScanSearch, label: 'Preprocessing & feature engineering' },
+  { icon: FileUp, label: 'Scoring every row (3-way decision)' },
+]
 
 export default function Upload() {
   const fileRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
   const [file, setFile] = useState<File | null>(null)
+  const [dragging, setDragging] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [stage, setStage] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<BatchPredictResponse | null>(null)
+
+  const pick = (f?: File | null) => {
+    if (f && f.name.toLowerCase().endsWith('.csv')) setFile(f)
+    else if (f) setError('Only .csv files are supported')
+  }
 
   const handleRun = async () => {
     if (!file) return
     setLoading(true)
     setError(null)
+    setResult(null)
     try {
-      // Register dataset, then run batch prediction
+      setStage(0)
       await apiService.uploadDataset(file)
+      setStage(1)
       const res = await apiService.predictBatch(file)
       setResult(res)
-      // Hand results to the Results page via router state
+      setStage(2)
       navigate('/results', { state: { batch: res } })
     } catch (e: unknown) {
       const msg =
@@ -31,76 +54,179 @@ export default function Upload() {
       setError(msg)
     } finally {
       setLoading(false)
+      setStage(0)
     }
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold">Upload Dataset</h1>
+    <div className="mx-auto max-w-3xl space-y-6">
+      {/* Header */}
+      <div>
+        <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-widest text-cyan-400/80">
+          <FileUp className="h-3.5 w-3.5" /> Batch inference
+        </div>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight">Upload Dataset</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Score a TON_IoT-format CSV through the full paper pipeline — preprocessing,
+          closed-set stack, 7-signal OOD fusion, and the three-way decision rule.
+        </p>
+      </div>
 
+      {/* Drop zone */}
       <Card>
-        <div className="space-y-4">
-          <p className="text-sm text-slate-400">
-            Upload a TON_IoT-format CSV file (columns like{' '}
-            <code className="text-cyan-300">src_ip, src_port, proto, duration, ...</code>).
-            The file is registered, preprocessed, and every row is scored by the
-            three-way decision engine.
-          </p>
-
-          <button
-            onClick={() => fileRef.current?.click()}
-            className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-700 bg-slate-900/40 px-6 py-12 text-slate-400 transition-colors hover:border-cyan-500/50 hover:text-cyan-300"
-          >
-            <UploadCloud className="h-10 w-10" />
-            {file ? (
-              <span className="font-medium text-slate-200">{file.name}</span>
-            ) : (
-              <span>Click to select a .csv file</span>
-            )}
-            {file && (
-              <span className="text-xs text-slate-500">
-                {(file.size / 1024 / 1024).toFixed(2)} MB
-              </span>
-            )}
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".csv"
-            className="hidden"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-
-          {error && (
-            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
-              {error}
-            </div>
+        <div
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setDragging(false)
+            pick(e.dataTransfer.files?.[0])
+          }}
+          onClick={() => !loading && fileRef.current?.click()}
+          className={`flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-14 transition-all ${
+            dragging
+              ? 'border-cyan-400 bg-cyan-500/10'
+              : file
+                ? 'border-cyan-500/40 bg-cyan-500/5'
+                : 'border-slate-700 bg-slate-950/40 hover:border-cyan-500/40 hover:bg-cyan-500/5'
+          }`}
+        >
+          {file ? (
+            <>
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-cyan-500/15 text-cyan-300">
+                <FileSpreadsheet className="h-7 w-7" />
+              </div>
+              <div className="text-center">
+                <div className="font-semibold text-slate-100">{file.name}</div>
+                <div className="mt-1 text-xs text-slate-500">
+                  {(file.size / 1024 / 1024).toFixed(2)} MB · click or drop to replace
+                </div>
+              </div>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setFile(null)
+                }}
+                className="mt-1 flex items-center gap-1 rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
+              >
+                <X className="h-3 w-3" /> Remove
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-800/80 text-slate-400">
+                <UploadCloud className="h-7 w-7" />
+              </div>
+              <div className="text-center">
+                <div className="font-medium text-slate-200">Drop your CSV here</div>
+                <div className="mt-1 text-xs text-slate-500">
+                  or click to browse · expects TON_IoT schema (src_ip, proto, duration, …)
+                </div>
+              </div>
+            </>
           )}
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".csv"
+          className="hidden"
+          onChange={(e) => pick(e.target.files?.[0])}
+        />
+      </Card>
 
-          <button
-            onClick={handleRun}
-            disabled={!file || loading}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-3 font-semibold text-slate-950 transition-colors hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Processing…
-              </>
-            ) : (
-              <>
-                <FileUp className="h-4 w-4" /> Upload &amp; Run Predictions
-              </>
-            )}
-          </button>
+      {/* Pipeline steps */}
+      <Card title="Pipeline">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {STAGES.map((s, i) => {
+            const Icon = s.icon
+            const done = loading && stage > i
+            const active = loading && stage === i
+            return (
+              <div
+                key={s.label}
+                className={`flex items-center gap-3 rounded-xl border p-3 transition-colors ${
+                  done
+                    ? 'border-emerald-500/30 bg-emerald-500/5'
+                    : active
+                      ? 'border-cyan-500/40 bg-cyan-500/5'
+                      : 'border-slate-800 bg-slate-950/40'
+                }`}
+              >
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                    done
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : active
+                        ? 'bg-cyan-500/15 text-cyan-300'
+                        : 'bg-slate-800 text-slate-500'
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 className="h-4 w-4" />
+                  ) : active ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Icon className="h-4 w-4" />
+                  )}
+                </div>
+                <div className="text-xs">
+                  <div className="font-medium text-slate-300">{s.label}</div>
+                  <div className="text-[10px] uppercase tracking-wider text-slate-600">
+                    step {i + 1}
+                  </div>
+                </div>
+              </div>
+            )
+          })}
         </div>
       </Card>
 
-      {result && (
-        <div className="grid grid-cols-3 gap-4">
-          <StatCard label="Rows" value={result.n_rows.toLocaleString()} />
-          <StatCard label="LABEL" value={result.decision_counts.LABEL ?? 0} accent="green" />
-          <StatCard label="REJECT" value={result.decision_counts.REJECT ?? 0} accent="red" />
+      {error && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+          {error}
         </div>
+      )}
+
+      {/* Run button */}
+      <button
+        onClick={handleRun}
+        disabled={!file || loading}
+        className="group flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 py-3.5 font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition-all hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+      >
+        {loading ? (
+          <>
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {STAGES[Math.min(stage, STAGES.length - 1)].label}…
+          </>
+        ) : (
+          <>
+            <FileUp className="h-4 w-4 transition-transform group-hover:-translate-y-0.5" />
+            Upload &amp; Run Predictions
+          </>
+        )}
+      </button>
+
+      {/* Inline result (shown briefly before navigation / if nav blocked) */}
+      {result && (
+        <Card title="Batch summary">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {[
+              ['Rows scored', result.n_rows.toLocaleString()],
+              ['LABEL', String(result.decision_counts.LABEL ?? 0)],
+              ['ABSTAIN', String(result.decision_counts.ABSTAIN ?? 0)],
+              ['REJECT', String(result.decision_counts.REJECT ?? 0)],
+            ].map(([k, v]) => (
+              <div key={k} className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+                <div className="text-[10px] uppercase tracking-widest text-slate-500">{k}</div>
+                <div className="mt-1 text-xl font-bold tabular-nums">{v}</div>
+              </div>
+            ))}
+          </div>
+        </Card>
       )}
     </div>
   )
