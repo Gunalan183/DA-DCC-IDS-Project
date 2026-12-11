@@ -40,8 +40,13 @@ def select_open_set_features(
 
     obj_cols = X.select_dtypes(include=["object", "string"]).columns.tolist()
     if obj_cols:
+        # ArrowDtype 'str' columns reject numeric assignment -> cast to object first
+        X = X.astype({c: "object" for c in obj_cols})
         enc = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)
-        X.loc[:, obj_cols] = enc.fit_transform(X[obj_cols].astype(str))
+        encoded = enc.fit_transform(X[obj_cols].astype(str))
+        for j, c in enumerate(obj_cols):
+            X[c] = encoded[:, j].astype(float)
+    X = X.infer_objects(copy=False).astype("float64")
 
     clf = lgb.LGBMClassifier(
         n_estimators=200,

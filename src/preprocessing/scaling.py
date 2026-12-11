@@ -43,10 +43,14 @@ class FeatureScaler:
             raise RuntimeError("Scaler not fitted")
         out = df.copy()
         if self.numeric_cols:
+            out = out.astype({c: "float64" for c in self.numeric_cols})
             out[self.numeric_cols] = self.scaler.transform(out[self.numeric_cols])
         if self.categorical_cols:
+            # ArrowDtype 'str' columns reject numeric assignment
+            out = out.astype({c: "object" for c in self.categorical_cols})
             enc = self.encoder.transform(out[self.categorical_cols].astype(str))
-            out[self.categorical_cols] = enc
+            for j, c in enumerate(self.categorical_cols):
+                out[c] = enc[:, j].astype(float)
         return out[feature_cols]
 
     def save(self, path: str):
