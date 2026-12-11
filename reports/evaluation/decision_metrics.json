@@ -1,0 +1,81 @@
+{
+  "ood_threshold": 0.6611454277343785,
+  "confidence_threshold": 0.9999998754071666,
+  "target_label_rate": 0.9,
+  "known_test": {
+    "n": 34000,
+    "label": 29070,
+    "abstain": 3230,
+    "reject": 1700,
+    "label_pct": 0.855,
+    "abstain_pct": 0.095,
+    "reject_pct": 0.05
+  },
+  "unknown_test": {
+    "n": 41043,
+    "label": 251,
+    "abstain": 4457,
+    "reject": 36335,
+    "label_pct": 0.006115537363253173,
+    "abstain_pct": 0.10859342640645177,
+    "reject_pct": 0.885291036230295
+  },
+  "label_accuracy_on_known": 1.0,
+  "per_unknown_class": {
+    "xss": {
+      "n": 20000,
+      "reject_pct": 0.82235,
+      "abstain_pct": 0.1747,
+      "label_pct": 0.00295
+    },
+    "scanning": {
+      "n": 20000,
+      "reject_pct": 0.94575,
+      "abstain_pct": 0.04545,
+      "label_pct": 0.0088
+    },
+    "mitm": {
+      "n": 1043,
+      "reject_pct": 0.9328859060402684,
+      "abstain_pct": 0.05177372962607862,
+      "label_pct": 0.015340364333652923
+    }
+  },
+  "sample_decisions": [
+    {
+      "attack_name": "password",
+      "confidence": 0.9999999989272188,
+      "ood_score": 0.9840107331270368,
+      "decision": "LABEL",
+      "reason": "OOD score 0.984 and confidence 1.000 both above thresholds - predicted 'password'"
+    },
+    {
+      "attack_name": "backdoor",
+      "confidence": 0.9999999714985343,
+      "ood_score": 0.9600135423614807,
+      "decision": "LABEL",
+      "reason": "OOD score 0.960 and confidence 1.000 both above thresholds - predicted 'backdoor'"
+    },
+    {
+      "attack_name": "normal",
+      "confidence": 0.9999999956527355,
+      "ood_score": 0.8455631760130743,
+      "decision": "LABEL",
+      "reason": "OOD score 0.846 and confidence 1.000 both above thresholds - predicted 'normal'"
+    },
+    {
+      "attack_name": "normal",
+      "confidence": 0.9999999339295461,
+      "ood_score": 0.8524456724867912,
+      "decision": "LABEL",
+      "reason": "OOD score 0.852 and confidence 1.000 both above thresholds - predicted 'normal'"
+    },
+    {
+      "attack_name": "normal",
+      "confidence": 0.9999999935224249,
+      "ood_score": 0.9100987140765916,
+      "decision": "LABEL",
+      "reason": "OOD score 0.910 and confidence 1.000 both above thresholds - predicted 'normal'"
+    }
+  ]
+}

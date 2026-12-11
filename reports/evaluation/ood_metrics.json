@@ -1,0 +1,32 @@
+{
+  "signals": [
+    "msp",
+    "mahalanobis",
+    "knn"
+  ],
+  "threshold": 0.6611454277343785,
+  "target_known_rate": 0.95,
+  "known_acceptance_rate": 0.95,
+  "unknown_rejection_rate": 0.885291036230295,
+  "auroc": 0.9623245369633857,
+  "auprc": 0.9664066349571064,
+  "per_unknown_class": {
+    "xss": {
+      "n": 20000,
+      "rejection_rate": 0.82235,
+      "mean_score": 0.5698732112053249
+    },
+    "scanning": {
+      "n": 20000,
+      "rejection_rate": 0.94575,
+      "mean_score": 0.5438703027280192
+    },
+    "mitm": {
+      "n": 1043,
+      "rejection_rate": 0.9328859060402684,
+      "mean_score": 0.45160311838436296
+    }
+  },
+  "known_score_mean": 0.906285218342263,
+  "unknown_score_mean": 0.5541966311220372
+}

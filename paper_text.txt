@@ -1,0 +1,2054 @@
+Received 16 July 2026, accepted 30 August 2026, date of publication 10 September 2026, date of current version 5 October 2026.
+Digital Object Identifier 10.1109/ACCESS.2026.3732976
+DA-DCC-IDS: Trustworthy Open-Set IoT
+Intrusion Detection Under Temporal
+and Device Uncertainty
+GAYATHRI DINESH
+ , VYSAKH KANI KOLIL
+ , DEVI RAJEEV
+ , AND KRISHNASHREE ACHUTHAN
+Center for Cybersecurity Systems and Networks, Amrita Vishwa Vidyapeetham, Amritapuri 690525, India
+Corresponding author: Vysakh Kani Kolil (vysakh@am.amrita.edu)
+This work was supported by Amrita Vishwa Vidyapeetham, India.
+ABSTRACT Internet of Things (IoT) intrusion detection on a gateway has to handle three coupled risks:
+heterogeneous device traffic distributions, unknown attack families arriving at inference time, and softmax
+confidence that does not separate correct predictions from confident errors on novel traffic. We present
+DA-DCC-IDS, a pipeline whose central contribution is an open-set rejection layer that survives temporal-
+feature ablation: a per-device Mahalanobis density fitted on a 150-dimensional truncated-SVD projection
+of LightGBM leaf indicators, fused with six auxiliary out-of-distribution signals through a seven-weight
+convex combination whose weights follow from per-signal tuning AUROC. The closed-set track stacks
+LightGBM, XGBoost, and CatBoost under a logistic-regression meta-learner with per-class thresholds; it is
+honest about depending on runtime-observable burst dynamics. We retrain the full pipeline on TON_IoT, IoT-
+23, and N-BaIoT under burst- or capture-grouped splits and benchmark five deep-learning baselines (MLP,
+1D-CNN, LSTM, autoencoder, Transformer) trained under the same partition, scaler, and epoch budget.
+The open-set fusion reaches AUROC 0.961 on TON_IoT, 0.973 on IoT-23, and 0.946 on N-BaIoT held-out
+attack families. We fit the fusion weights on validation-side known positives together with 5,044 labelled
+unknown tuning rows, which makes the primary protocol a labelled-OOD tuning setup rather than zero-shot
+open-set recognition; no test-side known row enters the weight fit. We report the zero-shot case as a separate
+leave-one-family-out test that fits the weights on one unknown family and evaluates on a second family the
+weight fit never sees: TON_IoT AUROC reaches 0.972 when we tune on XSS and evaluate on scanning, and
+0.952 when we reverse the two. The framework is device-manifold-aware and does not require a trustworthy
+runtime device label; a truly unseen device type falls back to near-chance detection, which we characterise
+in Section V-J. Paired McNemar tests on closed-set predictions and paired-bootstrap tests on AUROC place
+DA-DCC-IDS above every deep-learning baseline at p < 0.001 in all 22 paired comparisons on IoT-23 and
+N-BaIoT after cross-dataset replication under retraining. The closed-set macro F1 of 0.867 on TON_IoT
+drops to 0.330 when temporal and burst features are removed, while open-set AUROC stays at 0.961 under
+the same removal. The geometric reject layer is decoupled from temporal predictiveness; the closed-set head
+is not. We report bundle size 46.5 MB, 53.3 µs per-sample latency on a commodity CPU baseline, and the
+limits of an unseen-device case (AUROC near chance).
+INDEX TERMS Anomaly detection, calibration, device heterogeneity, Internet of Things, intrusion
+detection, leaf embeddings, Mahalanobis distance, open-set recognition, selective prediction, uncertainty
+quantification.
+The associate editor coordinating the review of this manuscript and
+approving it for publication was Mohammad J. Abdel-Rahman
+ .
+I. INTRODUCTION
+IoT gateways aggregate traffic from industrial controllers,
+smart-home sensors, medical wearables, and vehicle telem-
+atics. A detector running at the gateway has to fit a
+150978
+
+ 2026 The Authors. This work is licensed under a Creative Commons Attribution 4.0 License.
+For more information, see https://creativecommons.org/licenses/by/4.0/ VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+small memory budget, return a decision in microseconds,
+and produce a score an operator can act on [1], [2],
+and [3]. Recent IoT intrusion-detection work spans risk-
+vector mapping [4], security-by-contract for MUD-aware
+edge networks [5], blockchain-secured NB-IoT services [6],
+multi-chaos image encryption [7], and obfuscation-resistant
+malware detection [8], [9]. These reduce specific attack
+surfaces. They do not deliver a flow-level classifier that
+operators can trust when an unseen attack class arrives.
+Two tracks dominate machine-learning IDS for IoT.
+The classical track pairs filter-based feature selection with
+shallow classifiers [10], [11], [12]. A second track stacks
+gradient-boosted trees or hybrid neural blocks to push
+closed-set accuracy on benchmark corpora [13], [14], [15],
+[16], [17], [18], [19]. Both report high accuracy on fixed
+splits. Few studies test the same model against three
+operational risks at once: device heterogeneity, open-set
+arrival of unseen attack families, and confidence that an
+operator can interpret.
+The first risk is device heterogeneity. A fridge’s traf-
+fic shape differs from a Modbus industrial controller’s,
+which differs again from a GPS tracker’s. A single global
+anomaly model averages these distributions and loses the
+device-relative information that sharpens an anomaly score.
+Wang et al. raised this concern for hard-disk telemetry [20];
+Mei et al. showed that a learned Mahalanobis metric beats a
+fixed global metric on multivariate time series [21]. The same
+argument carries to IoT traffic.
+The second risk is open-set arrival. A classifier trained
+on a fixed attack set routes a new class through its softmax
+layer and emits a high-confidence label on traffic it has not
+seen [22], [23]. Entropy and temperature scaling operate
+on the same output distribution that produced the high-
+confidence error [24], [25], [26]. A robust open-set decision
+usually needs a signal computed outside the classifier output
+layer.
+The third risk is confidence interpretation. Softmax
+probabilities from boosted trees or deep classifiers are not
+reliable posterior estimates under class imbalance [27], [28],
+[29]. An operator who sets a 0.9 alert threshold expects
+roughly 10 percent false alarms; an uncalibrated classifier
+can produce a 0.9 threshold that admits 40 percent false
+alarms or rejects 40 percent true alarms. Selective abstention
+is safe only when the confidence behaves like a calibrated
+posterior [30], [31], [32].
+A. CONTRIBUTIONS
+We make three contributions, ordered by the strength of the
+evidence behind each one.
+C1. Device-manifold-aware open-set geometry. We fit one
+Mahalanobis Gaussian per device type on a 150-dimensional
+truncated-SVD projection of LightGBM leaf indicators. The
+deployed scorer takes the minimum Mahalanobis distance
+over all training-device distributions; it does not require
+a trustworthy device label at inference time. We fuse the
+per-device distance with six auxiliary out-of-distribution
+signals (max softmax probability, energy, k-NN, raw-input
+Mahalanobis, per-class Mahalanobis, ViM residual) through
+a seven-weight convex combination whose weights are the
+chance-corrected tuning AUROC of each signal. We fit
+those weights on validation-side known positives plus 5,044
+labelled unknown tuning rows and keep every test-side
+known row out of the fit. The fusion reaches open-set
+AUROC 0.961 on TON_IoT (held-out scanning and XSS),
+0.973 on IoT-23 (held-out Okiru and C&C-HeartBeat), and
+0.946 on N-BaIoT (held-out Mirai-udpplain and Gafgyt-
+combo). Section V-C1 reports the zero-shot variant, in which
+the weight fit sees one unknown family and the evaluation
+uses a different one.
+C2. Temporal-versus-geometric decoupling (the central
+finding). We rebuild the closed-set stack without any temporal
+or burst features (177 features → 48 features). Closed-set
+macro F1 drops from 0.867 to 0.330 on TON_IoT, while
+open-set AUROC stays at 0.961. The geometric reject layer
+is independent of temporal predictiveness; the closed-set
+classifier is not. We name this honestly: the closed-set path
+is a behavioural burst-aware IDS, not a leakage-free flow
+IDS. Burst dynamics remain observable at deployment time,
+so the dependency is operationally legitimate. It is not timing-
+independent.
+C3. Trustworthiness evaluation protocol. We report
+1000-iteration bootstrap 95% percentile intervals on
+F1-macro, accuracy, and AUROC; paired McNemar tests on
+closed-set predictions; and paired-bootstrap delta-AUROC
+tests on open-set scores. We replicate the pipeline on IoT-23
+and N-BaIoT under capture-grouped StratifiedGroupKFold
+splits with a five-check leakage audit (index, group,
+row disjointness; class coverage; unknown-class holdout
+non-empty). We test device-label robustness under five
+scenarios (single-device-conditioned, min-over-all-devices,
+noisy 10/25/50%, spoofed, unseen device). We benchmark
+five deep-learning baselines (MLP, 1D-CNN, LSTM,
+autoencoder with classification head, Transformer encoder)
+under the same partition, scaler, and epoch budget. The full
+protocol is not standard in IoT IDS papers and is the basis on
+which we trust the open-set numbers.
+B. CLAIMS WE DO NOT MAKE
+The proposed framework is an integrated trustworthiness-
+oriented pipeline rather than a new learning algorithm. The
+objective is to evaluate closed-set discrimination, open-set
+rejection, calibration behaviour, and device-manifold-aware
+robustness under a unified protocol. The following claims sit
+deliberately outside the scope of this work.
+• Not a leakage-free IDS. The closed-set pipeline uses
+runtime-observable burst and rolling-window dynamics.
+Removing these features reduces the TON_IoT closed-
+set macro F1 from 0.867 to 0.330, which indicates a
+strong dependence on behavioural temporal structure.
+VOLUME 14, 2026 150979
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+• Not a device-general IDS. Leave-one-device-out evalu-
+ation on TON_IoT yields AUROC near chance (0.504)
+for fully unseen device families. The geometric scorer
+assumes test traffic remains proximate to at least one
+known device manifold.
+• Not a universally calibrated IDS. Temperature scaling
+moves TON_IoT ECE only from 0.0212 to 0.0215,
+so calibration enters this paper as a supporting analysis
+rather than a primary contribution.
+• Not a state-of-the-art closed-set benchmark study.
+We evaluate within-protocol comparisons against five
+deep-learning baselines under identical splits, seeds,
+and training budgets rather than against independently
+reported literature values.
+• Not intended for microcontroller deployment. The
+46.5 MB ensemble exceeds the memory budget of typ-
+ical MCU-class devices. The reported latency numbers
+therefore characterise an edge-server CPU deployment,
+not an on-device embedded benchmark.
+We do not claim state-of-the-art performance against
+every specialised detector; we report rigorous within-protocol
+comparisons and bound the framework’s failure modes
+(Section V-J Scenario E, Section VI-E). Section II reviews
+IoT intrusion detection, open-set recognition, and confi-
+dence calibration, and closes with a coverage matrix of
+prior work (Table 1). Section III describes the TON_IoT
+corpus, the preprocessing chain, and the leakage controls.
+Section IV presents the pipeline and the equations. Section V
+reports closed-set, open-set, calibration, selective-prediction,
+ablation, statistical-validation, sensitivity, temporal-ablation,
+device-robustness, and cross-dataset replication results.
+Section VI covers a case study, complexity, deployment,
+reproducibility, and limitations. Section VII concludes.
+II. LITERATURE REVIEW
+We organise prior work along three threads: IoT IDS
+with machine learning, open-set recognition and uncertainty
+quantification, and confidence calibration. Few IoT IDS
+pipelines test all three on the same corpus under a leakage-
+controlled split.
+A. IOT INTRUSION DETECTION WITH MACHINE LEARNING
+Classical pipelines pair feature selection with shallow
+classifiers. Ambusaidi et al. proposed a mutual-information
+filter for IDS feature selection [10]. Chkirbene et al. extended
+this line with TIDCS [11]. Anagha et al. benchmarked several
+selection methods for intrusion prediction [12]. Yao et al.
+compared feature selection against feature extraction for IoT
+detection [33].
+Gradient-boosted trees dominate recent IoT IDS literature.
+Representative pipelines pair LightGBM or XGBoost with
+an auxiliary stage: an autoencoder [13], a Transformer
+encoder [14], an LSTM feature extractor [16], SHAP-
+driven feature selection [18], Bayesian hyperparameter
+analysis [19], or a stacked ensemble for medical IoT [17]
+and imbalanced IIoT [15]. Domain-specific variants address
+power grids [34], wireless sensor networks [35], vehicular
+networks [36], mobile IoT [3], medical-edge trust [37],
+federated IIoT [38], resource-constrained gateways [2],
+device-aware phishing [39], and confidence-based smart-grid
+continual learning [40].
+Transformer and graph-neural-network IDS work has
+grown in parallel; recent examples include GNN-based
+anomaly detection for industrial IoT [48], lightweight
+node-edge convolutional detectors [49], and Transformer-
+based flow classifiers. On the three corpora we study
+(TON_IoT, IoT-23, N-BaIoT), graph-structured inputs are
+not natively available, so we treat GNN comparisons as a
+limitation rather than as a direct baseline (Section VI-E).
+Most pipelines stop at closed-set accuracy on a fixed split
+and one aggregate AUROC. The synthesis in Section II-E
+groups them by which trustworthiness requirements they
+leave unaddressed.
+B. OPEN-SET RECOGNITION AND UNCERTAINTY
+QUANTIFICATION
+Loquercio et al. combined Monte Carlo dropout with
+assumed density filtering for aleatoric and epistemic uncer-
+tainty [24]. Mena et al. surveyed Bayesian uncertainty
+estimation and reported the cost-quality trade-off [25].
+Talpini et al. applied MC-dropout and deep ensembles
+to NIDS uncertainty [26]. Kiruthika et al. used epis-
+temic uncertainty as a decision signal in a GRU-based
+IDS [41]. Fang and Xie detected unknown intrusion traffic
+with unsupervised learning and open-set recognition [22].
+Shieh et al. applied reciprocal points learning to unknown
+DDoS detection [23]. Sakthivel and Kumarasamy proposed
+a drift-aware confidence-gated IDS [42]. Santiago-Paz et al.
+combined OC-SVM with a Mahalanobis kernel for network
+anomaly detection [43]. DA-DCC-IDS extends Mahalanobis
+OOD scoring from one device class to a per-device partition
+over seven heterogeneous IoT device types and from a single
+score to a learned fusion of seven complementary signals.
+C. CONFIDENCE CALIBRATION AND SELECTIVE
+PREDICTION
+Dong et al. surveyed calibration of deep classifiers under
+class imbalance [27]. Jeong and Rothenhäusler analysed
+confidence intervals that account for both sampling noise and
+distributional shift [44]. Cearns et al. raised calibration as a
+safety requirement for clinical decisions [28]. Cabitza devel-
+oped instance-level reliability metrics for medical AI [31].
+Pal et al. applied temperature scaling to a Bayesian IoT
+detector [29]. Kivimäki et al. studied performance estimation
+in binary classification under calibrated confidence [30].
+Bukowski et al. studied decision confidence in multi-class
+classification [32]. Li et al. surveyed AI-enabled trust in
+distributed networks [45].
+Positioning of DA-DCC-IDS. Pal et al. [29] reported lower
+ECE on a Bayesian backbone. We apply two-temperature
+150980 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+scaling on a stacked booster ensemble and report ECE
+0.0212 on the closed-set head. Wang et al. [20] used
+Mahalanobis distance for hard-disk anomaly detection.
+We carry that intuition to a per-device partition over seven
+IoT device types. Shieh et al. [23] applied reciprocal points
+to DDoS detection. We combine seven OOD signals through
+a logistic-regression fusion in a leaf-embedding space.
+D. NOVELTY VIS-À-VIS MAHALANOBIS-BASED OOD
+DETECTION
+Prior Mahalanobis-based OOD detectors fit either one
+Gaussian per class or one Gaussian per model. Lee et al. [51]
+scored anomalies as the Mahalanobis distance from a sample
+to per-class Gaussians on neural penultimate features. ViM
+adds a virtual-logit residual to the same class-conditional
+geometry. Deep-features Mahalanobis variants fit Gaussians
+on the last hidden layer of a convolutional backbone. KNN-
+OOD substitutes a nearest-neighbour distance in the same
+feature space. Every one of these detectors depends on a
+neural embedding trained end-to-end on the closed-set task
+and on a single geometric signal.
+DA-DCC-IDS departs from that line on three concrete
+axes. First, the partitioning variable is the device type, not
+the class. Seven device Gaussians (fridge, garage door,
+motion light, weather station, GPS tracker, thermostat,
+Modbus) coexist inside one fitted density model, and the
+deployed scorer takes the minimum distance over all seven
+distributions without needing a runtime device label. Second,
+the embedding is a truncated-SVD projection of LightGBM
+leaf indicators, not a neural penultimate layer. Tree partitions
+expose feature-interaction structure that raw or neural
+embeddings do not surface on tabular IoT flow features.
+Third, the reject score is a seven-way fusion of heterogeneous
+signals (device-Mahalanobis, class-Mahalanobis on the same
+leaf-SVD space, raw-Mahalanobis on the input features,
+ViM residual, energy, KNN, max-probability) rather than any
+single distance. We fit the fusion weights on validation-side
+positives together with a labelled unknown tuning slice,
+which places the primary protocol in the labelled-OOD
+setting rather than the zero-shot one, and we separate the
+zero-shot result in Section V-C1. Section V-C reports the
+operating numbers.
+For labeled-OOD tuning protocols, data-augmentation-
+driven OOD scoring [50], class-conditional Mahalanobis [51],
+and OpenMax [52] provide relevant background. DA-
+DCC-IDS uses a labeled-OOD tuning slice for the fusion
+weights but reports a leave-one-family-out sensitivity check
+(Section V-C1) that quantifies the fusion’s dependence on the
+tuning family.
+E. SYNTHESIS: FOUR TRUSTWORTHINESS GAPS IN PRIOR
+IoT IDS
+Table 1 renders the literature reviewed above as a four-column
+coverage matrix across ten prior works that (a) evaluate on
+TON_IoT or a comparable IoT or IIoT corpus, (b) use a
+classifier comparable to ours, and (c) appeared in 2020–
+2026. Marks are ✓ (explicitly evaluated or implemented),
+Partial (indirectly addressed or limited evidence), N/R (not
+reported in the accessible methodology or results), and —
+(not evaluated). The matrix records reported scope; it does
+not imply absence of undocumented capability. We use it as
+the baseline against which the four-gap synthesis below is
+anchored.
+The prior work above clusters along four trustworthiness
+gaps. Few pipelines close more than one at a time.
+Gap 1: Closed-set only, no rejection of unknown attacks.
+Yao et al. [13], Ghourabi [14], Le et al. [15], Chen et al.
+[16], Alsolami et al. [17], Lai et al. [19], Ahmed et al. [18],
+Upadhyay et al. [34], Alqahtani et al. [35], and Anagha et al.
+[12] report macro F1 on fixed attack mixes but route any new
+class through the same softmax layer.
+Gap 2: No probability calibration. Most boosted-tree IoT
+IDS papers [15], [16], [17], [36] report AUROC and accuracy
+only. Selective abstention loses its safety meaning without
+calibration [30], [31]. Pal et al. [29] address calibration on
+a Bayesian backbone but report no open-set head.
+Gap 3: No device-awareness in the anomaly model.
+A global anomaly model averages heterogeneous device
+distributions. Mahalanobis-distance anomaly detection has a
+long history [20], [21], [43]. We did not identify a prior IoT
+IDS pipeline (in our 2020–2026 survey) that fits per-device
+Gaussians on a leaf-embedding space across heterogeneous
+device types. The closest prior art [39], [40] uses device
+identity as a feature inside a global model rather than as a
+partitioning variable for the density estimator.
+Gap 4: No deployment-cost reporting. Across the
+boosted-tree and deep IDS literature [13], [14], [15], [16],
+[18], [29], [38], model size in MB and per-sample latency in
+microseconds rarely appear on a CPU baseline. Pandey et al.
+[2] report memory budgets for constrained gateways without
+per-sample latency.
+DA-DCC-IDS improves coverage on these four gaps inside
+one pipeline: open-set rejection (Gap 1), two-temperature
+calibration on the closed-set head (Gap 2), per-device
+Mahalanobis Gaussians (Gap 3), and a 46.5 MB bundle at
+53.3 µs per-sample latency (Gap 4). The matrix in Table 1
+marks DA-DCC-IDS along all four columns and lists its
+boundary conditions (three corpora; two held-out attack
+families per corpus; CPU-only benchmarking; unseen-device
+case near chance). We do not claim to outperform every
+specialised detector on its own metric.
+III. METHODOLOGY: DATASET, PREPROCESSING, AND
+LEAKAGE CONTROLS
+We describe the TON_IoT corpus, the preprocessing chain,
+and the leakage controls used in Section V. Cross-dataset
+evaluation on IoT-23 and N-BaIoT appears in Section V-K.
+A. DATASET DESCRIPTION
+TON_IoT is released by UNSW Canberra Cyber and captures
+real telemetry from a heterogeneous IoT and IIoT testbed
+VOLUME 14, 2026 150981
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+TABLE 1. Comparative evidence matrix of trustworthiness and deployment dimensions, as explicitly reported by prior works. Context granularity records
+how the cited pipeline conditions on device or behavioural context: Global fits one shared model across all sources; Drift-aware adjusts confidence
+under distribution shift; Device-aware partitions the density estimator by device type.
+with seven device types subjected to seven attack families
+plus benign traffic [1]. Device counts appear in Table 2; class
+counts and the holdout assignment appear in Table 3. The
+combined dataset totals 261,119 rows over 35 raw features.
+TABLE 2. TON_IoT device types and sample counts.
+Why TON_IoT and why scanning and XSS are held
+out. TON_IoT labels every flow at the device-type level,
+which the per-device density stage requires; CIC-IDS and
+UNSW-NB15 do not expose a per-flow device identi-
+fier. The seven device types span consumer IoT (fridge,
+garage door, thermostat, motion light, weather station) and
+industrial IoT (Modbus, GPS tracker). The attack mix
+combines high-volume network attacks (DDoS, scanning)
+and application-layer attacks (XSS, injection, password). The
+two rarest classes (XSS at 6,116 and scanning at 3,973) match
+TABLE 3. TON_IoT class distribution and split assignment. Scanning and
+XSS are held out as unknown classes for open-set evaluation only.
+the unseen-attack distribution we want to detect at inference
+time, so we hold them out for open-set evaluation.
+Joint structure. The attack distribution varies across
+devices: Modbus carries most injection rows; XSS con-
+centrates on HTTP-facing devices. The coupling between
+device and attack motivates the per-device density stage in
+Section IV.
+B. EXPLORATORY DATA ANALYSIS
+Three views drive the methodology choices below: the
+attack-class distribution in Fig. 1, the joint device × attack
+heatmap in Fig. 2, and the per-feature missingness profile in
+Fig. 3.
+150982 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+FIGURE 1. TON_IoT attack-class distribution. Six known classes (left) train
+the closed-set track; XSS and scanning (right) are held out for open-set
+evaluation. The 26.4-fold imbalance motivates per-class thresholds and
+inverse-frequency weighting.
+Fig. 1 confirms the 26.4-fold class imbalance between
+Normal and Scanning; the holdout assignment in Table 3
+matches the right side of the bar plot.
+FIGURE 2. Joint device × attack heatmap (log-scale counts). Modbus
+carries most injection rows; weather and motion-light devices
+concentrate DDoS volume; XSS concentrates on HTTP-facing devices.
+Fig. 2 shows that the attack distribution couples to device
+identity. Injection traffic concentrates on Modbus rows; XSS
+concentrates on HTTP-facing devices; DDoS volume peaks
+on weather and motion-light devices. The coupling motivates
+the per-device density stage of Section IV.
+C. DATA PREPROCESSING
+The preprocessing chain runs eleven ordered steps. Table 4
+states the method and the rationale for each step. The same
+preprocessor produces two parallel splits (Section III-C1)
+and two engineered feature pools (Section III-C3), one for
+the open-set backbone and one for the closed-set track. The
+missingness profile in Fig. 3 drives the imputation-by-zero
+decision in P4 and the missingness-indicator augmentation
+in P3.
+Fig. 3 shows that missingness is structural rather than
+random: each device type lacks the sensors physically absent
+from its hardware. We exploit this in P3 (binary indicators)
+and P4 (zero imputation) of Table 4.
+1) SPLITS AND OPEN-SET PROTOCOL
+Two split strategies run in parallel. The open-set backbone
+uses a stratified 70/15/15 partition over the six known classes
+(175,721 train; 37,654 validation; 37,655 test). The closed-set
+track uses a burst-grouped split that keeps each device burst
+inside one partition (176,037 train; 37,558 validation; 37,435
+test). After fixing the closed-set split, we re-align the open-set
+backbone onto the same partition sizes so closed-set labels
+and open-set reject scores share row indices on validation
+and test. The 10,089-sample held-out unknown set (XSS plus
+scanning) is partitioned once into 5,044 tuning and 5,045
+evaluation samples. We never touch the 5,045 evaluation
+slice during hyperparameter search. Table 5 summarises the
+routing, and Table 6 names, for every fitted component, the
+partition it is fitted on and the rows it is applied to at inference.
+Cross-dataset experiments (Section V-K) use a stronger
+split: a capture-grouped StratifiedGroupKFold partition that
+keeps every Zeek capture or device-family-attack group
+inside one partition, with a five-check audit (index, group,
+and row disjointness; class coverage; unknown-class hold-
+out).
+2) LEAK-CHECK DIAGNOSTIC
+We add a Leak-Check step (Stage 3.5b) that trains a
+LightGBM on the temporal feature subset alone (129 of
+177 closed-set features) and reports test F1-macro, per-class
+mean tf_delta_t with spread, and the top-10 temporal feature
+importances. Three bands grade the result: Clean (temporal-
+only F1-macro <0.60), Residual Temporal Predictiveness
+(0.60–0.90), and Leakage Suspected (>0.90). Under the
+burst-grouped split with absolute-time features removed,
+the diagnostic returns Residual Temporal Predictiveness at
+F1-macro 0.8487 (accuracy 0.8922). The signal sits below
+the leakage threshold. The top three temporal features are
+tf_dt_rmean10 (importance 9,661), tf_dt_rstd10 (7,489), and
+tf_delta_t (1,956). The per-class mean tf_delta_t spread is
+0.071 standard deviations across the six known classes,
+which reduces evidence of class-level cadence leakage. The
+residual signal lives in rolling-window and burst-sequence
+statistics that reflect attack-burst timing rather than absolute-
+time labels.
+We retain these features for two reasons. Rolling-burst
+statistics are observable at the gateway and carry attack-
+relevant signal. The diagnostic verdict gives downstream
+users a basis for choosing whether to drop them. An operator
+observes the same rolling-window statistics at runtime; an
+absolute hour-of-day feature would not generalise outside the
+recording window.
+3) FEATURE ENGINEERING AND SELECTION
+The engineering step appends per-row mean, standard
+deviation, max, min, range, coefficient of variation, top-
+variance z-scores, pairwise products of the top-five variance
+columns, and row entropy. The closed-set path also appends
+burst-local rolling-window features (win5_*, win20_*) and
+VOLUME 14, 2026 150983
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+TABLE 4. Preprocessing chain. Eleven ordered steps from raw CSV to the engineered feature pools used by both pipeline tracks.
+FIGURE 3. Per-feature missingness profile. Missingness is structural: Modbus rows lack temperature, weather rows lack Modbus registers,
+garage-door rows lack GPS. Zero-fill plus binary indicators (P3, P4) preserves the device-of-origin signal that median imputation would
+erase.
+burst-local sequence counters (seq_*_change10), with rolling
+resets at every 50-row burst boundary. The engineering lifts
+the feature count from 35 raw to 166 engineered (open-
+set) and 35 raw to 177 engineered (closed-set). Feature
+selection runs only on the open-set path: a binary LightGBM
+importance filter trims the 166-feature open-set pool to
+52 features after burst-aware realignment. The closed-set path
+retains all 177 engineered features.
+Are the engineered features doing the work? The closed-set
+track without feature engineering (35 raw features only)
+150984 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+TABLE 5. Split protocol. Known-class rows feed Train/Val/Test under the
+burst-grouped split; unknown-class rows feed a one-time Tune/Eval
+partition consumed only by the open-set head.
+reaches F1-macro 0.7912 on the burst-grouped test slice;
+engineered features add 0.0761. The open-set fusion AUROC
+without engineering is 0.9421 (0.0187 below the full 0.9608).
+Engineered features matter more for closed-set classification
+than for the open-set reject score. The per-device Maha-
+lanobis stage and the fusion remain the dominant contributors
+to the open-set headline (Section V-F).
+IV. PROPOSED FRAMEWORK
+The DA-DCC-IDS pipeline runs two parallel tracks (closed-
+set and open-set) into a shared decision rule. We describe
+components in execution order and embed equations inline.
+A. SYSTEM ARCHITECTURE
+The pipeline runs in eight layers, drawn in Fig. 4. Layer
+0 reads the seven device CSVs. Layer 1 runs the eleven
+preprocessing steps in Table 4. Layer 2 produces two parallel
+splits: a burst-grouped split for the closed-set track and a
+stratified split for the open-set backbone re-aligned onto the
+closed-set partition. Layer 3 engineers two feature pools
+(166 for the open-set path; 177 for the closed-set path
+with rolling-window features). Layer 4 selects 52 open-set
+features by binary LightGBM importance after burst-aware
+realignment; the closed-set track retains all 177 engineered
+features without feature selection. Layer 5 trains the two
+tracks. The closed-set track stacks LightGBM, XGBoost,
+and CatBoost under a logistic-regression meta-learner with
+per-class thresholds and produces the predicted label. The
+open-set backbone runs a two-stage LightGBM and XGBoost
+ensemble (binary then multiclass) and produces only a
+reject score. Layer 6 extracts leaf-node embeddings from
+the open-set backbone, projects them through a 150-
+dimensional truncated SVD, and computes seven OOD
+signals. Layer 7 applies two-temperature calibration as an
+audit on the closed-set head and on the open-set max-
+probability baseline; the deployed reject path does not
+consume either temperature. Layer 8 fuses the seven signals
+through a convex weighted sum, anchors that sum against
+the device-Mahalanobis signal with a pointwise maximum,
+applies a selective-prediction threshold on the calibrated
+closed-set max probability, and emits a three-way decision
+(REJECT, ABSTAIN, or LABEL).
+B. DESIGN CHOICES AND WHAT THEY COST
+The pipeline runs three boosters under a meta-learner on the
+closed-set track and adds SVD, per-device Gaussians, KNN,
+ViM, and a fusion layer under two temperatures on the open-
+set track. Each layer carries a cost we report in Section VI-C.
+1) CLOSED-SET
+Three boosters, not one. LightGBM grows leaf-wise and
+biases toward high-cardinality splits. XGBoost grows
+level-wise and produces complementary splits on the same
+data [15]. CatBoost target-encodes categoricals without
+leakage and stabilises minorities under ordered boosting [16].
+The three boosters disagree on roughly 12 % of test rows. The
+LR meta-learner gains 1.6 F1 points over any single booster.
+Dropping CatBoost costs 0.0132 macro F1, concentrated on
+ransomware and password classes.
+LR meta-learner, not a neural stacker. Eighteen weights
+plus a bias fit in under a second. A two-layer MLP
+meta-learner gains 0.0008 F1 on validation, inside the
+bootstrap noise floor.
+2) OPEN-SET GEOMETRY (THE LOAD-BEARING LAYER)
+Truncated SVD over full leaf one-hot. The raw leaf-indicator
+vector has roughly 16,000 columns and an ill-conditioned
+sample covariance at that width. Projecting to d′ =
+150 retains 0.896 of the variance and produces a 150 ×
+150 per-device covariance that inverts under ε = 10−3.
+Larger d′ adds 0.001 AUROC at higher memory cost.
+Per-device density over a global Gaussian. A global
+Gaussian reaches AUROC 0.81 on the TON_IoT unknown
+set; the per-device fit reaches 0.9491. The seven device types
+span consumer IoT (fridge, garage door, thermostat, motion
+light, weather station) and industrial IoT (Modbus, GPS
+tracker). One shared Gaussian averages distributions with
+little common structure.
+Min over all device distributions, not single-device-
+conditioned. The deployed scorer takes the minimum
+Mahalanobis distance over all training-device distributions
+and does not require knowing the inference-time device
+label. Section V-J reports robustness under noisy, spoofed,
+and unseen-device scenarios and documents that the head-
+line 0.949 AUROC corresponds to the min-over-all scenario,
+not the single-device-conditioned one.
+Seven signals through convex fusion over the Maha-
+lanobis number alone. Auxiliary signals (energy, KNN,
+raw-Mahalanobis, class-Mahalanobis, ViM residual) catch
+unknowns the per-device geometry misses. A flow inside
+a device envelope but outside the in-distribution subspace
+produces a small per-device distance and a large ViM
+residual. The weights of Table 7 price that complementarity:
+ViM carries 0.403 against 0.311 for the per-device distance,
+and the two together hold 71% of the mass. Three of the seven
+signals earn no weight at all, so the tuning slice reduces the
+deployed scorer to a four-term combination.
+VOLUME 14, 2026 150985
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+TABLE 6. Data usage per pipeline stage. Every stage names its input partition, what it fits, and where the fitted parameters apply at inference.
+No test-side known row enters a model fit, a weight fit, or a threshold fit. One stage reads test-side and unknown values: the min/max range normalisers
+for the five auxiliary signals, marked ‡ and discussed after the table.
+3) CALIBRATION AS AUDIT, NOT CONTRIBUTION
+Two temperatures, not one. The closed-set head feeds ECE;
+the open-set head feeds the temperature-scaled rejection
+baseline that Table 11 compares against. A single shared tem-
+perature degrades one of them: T = 0.99 leaves the open-set
+head over-confident; T = 2.03 raises closed-set ECE to 0.04.
+Two scalars is the smallest configuration that handles both.
+Neither temperature enters the deployed acceptance score,
+whose max-probability input stays uncalibrated.
+We do not frame temperature scaling as a performance-
+improving contribution. On the closed-set head, ECE moves
+by 0.0003. We keep the step as a reproducibility cell and a
+calibration audit.
+C. CORE COMPONENTS
+1) NOTATION
+x ∈ Rd is the engineered input feature vector with d = 177
+on the closed-set path (all engineered features retained)
+and d = 52 on the open-set path (after burst-aware feature
+selection). y ∈ {1, . . . , K} is the class label with K = 6
+known classes. D ∈ {1, . . . , M} indexes device type with
+M = 7. φ(x) ∈ Rd′ is the SVD-reduced leaf embedding
+with d′ = 150. pL and pX are the LightGBM and XGBoost
+softmax probabilities; pC adds CatBoost on the closed-set
+path. pens is the stacked-ensemble probability under the
+logistic-regression meta-learner.
+2) CLOSED-SET STACKING AND PER-CLASS THRESHOLDS
+The closed-set track concatenates the six-dimensional soft-
+max outputs of LightGBM, XGBoost, and CatBoost into an
+18-dimensional meta-input
+m(x) = [pL(x) ∥ pX (x) ∥ pC(x)] ∈ R18, (1)
+and fits a logistic-regression meta-learner with C = 1.0, lbfgs
+solver, and 1,000 iterations:
+pens(y = k | x) = LRk(m(x)). (2)
+The decision rule applies a per-class threshold τc tuned on the
+validation set:
+ˆy(x) = arg max
+k
+pens(y = k | x)/τk. (3)
+150986 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+FIGURE 4. DA-DCC-IDS architecture. The closed-set track (top) stacks LightGBM, XGBoost, and CatBoost under an LR meta-learner with per-class
+thresholds. The open-set backbone (bottom) feeds leaf embeddings into a truncated SVD that drives seven OOD signals; a convex weighted sum,
+anchored by a pointwise maximum with device-Mahalanobis, fuses them into the acceptance score. Two-temperature calibration audits ECE on
+the closed-set head and softens the open-set max-probability baseline. The decision rule emits REJECT, ABSTAIN, or LABEL.
+A greedy coordinate-wise sweep over [0.02, 0.80] selects
+per-class thresholds reported in Section V-B and raises
+validation macro F1 from 0.8781 to 0.8833 (a marginal gain;
+we report rather than headline it).
+3) LEAF EMBEDDING AND SVD PROJECTION
+For T trees and tree-t leaf assignment ℓt(x) ∈ {1, . . . , Lt},
+the raw leaf embedding is the concatenation of one-hot leaf
+indicators:
+φraw(x) =
+[
+onehot(ℓ1(x)), . . . , onehot(ℓT (x))
+]
+. (4)
+We sample T = 300 trees evenly across the 2,100-tree
+LightGBM ensemble of the open-set backbone. The sparse
+leaf matrix has roughly 16,100 to 16,200 columns. Truncated
+SVD projects the matrix to φ(x) = W ⊤φraw(x) ∈ Rd′ with
+d′ = 150 and retained variance ratio 0.896.
+4) PER-DEVICE GAUSSIANS AND MIN-OVER-DEVICES
+MAHALANOBIS
+For training indices Id of device d,
+µd = 1 |Id| ∑ i∈Id φ(xi), 6d = Cov ( {φ(xi) : i ∈ Id} ) + εI.
+(5)
+We sweep ε ∈ {10−7, 10−6, 10−5, 10−4, 10−3, 10−2} and
+select ε = 10−3, which maximises Mahalanobis AUROC at
+0.9492. The Mahalanobis distance from a sample to device
+d is
+distd(x) =
+√
+(φ(x) − µd)⊤6−1 d (φ(x) − µd). (6)
+The deployed scorer is the minimum across devices, which is
+independent of the inference-time device label:
+dmin(x) = min d∈{1,...,M} distd(x). (7)
+A range-normalised confidence is
+Cmaha(x) = dmin(x) − dlo dhi − dlo , (8)
+where dlo and dhi are the minimum and maximum of dmin over
+the pooled test and unknown rows, the same construction the
+five auxiliary signals use.
+The sign of (IV-C4) is an empirical choice, and it runs
+against the usual intuition. We fit the seven Gaussians on
+training rows, then read dmin on the two evaluation pools.
+Known test rows sit at mean dmin = 93.5 and unknown rows
+at mean dmin = 91.2 at the selected ε = 10−3, so on this
+corpus the unknown XSS and scanning flows land closer to
+the fitted device manifolds than held-out known traffic does.
+We therefore orient Cmaha to increase with distance and select
+that orientation on the tuning slice, which gives AUROC
+0.949. The separation the reject layer exploits is a systematic
+offset in leaf-space distance between the two populations, not
+an outlier radius around each device centroid. We do not claim
+the unknown families are geometric outliers; we claim the
+per-device leaf geometry separates them, and we report the
+direction it separates them in.
+VOLUME 14, 2026 150987
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+5) SEVEN-SIGNAL CONVEX FUSION
+The DA-DCC-IDS acceptance score fuses seven OOD signals
+from the same open-set backbone. Let z(x) denote the open-
+set logits.
+1) Max probability Cprob(x) = maxk pos(y = k | x).
+2) Device-Mahalanobis Cmaha(x) from (IV-C4).
+3) Energy E(x) = log ∑ k exp(zk(x)) at T = 1.
+4) KNN distance to the k = 50 nearest neighbours of
+training leaf embeddings under L2-normalisation.
+5) Raw-Mahalanobis: per-device Mahalanobis on Trun-
+catedSVD(50) of the raw input features (classifier-
+independent).
+6) Class-Mahalanobis: per-class Mahalanobis on the
+leaf-SVD space (a different partition than per-device).
+7) ViM-Residual: virtual-logit residual norm ∥φ(x) −
+PP⊤φ(x)∥ with PCA subspace D = 50 fit on training
+leaf embeddings.
+We orient every entry so that it rises with in-distribution
+evidence, and collect them into
+s(x) = [ Cprob, Cmaha, E, KNN, Mraw, Mcls, RViM ]⊤. (9)
+We then score each signal on its own. Let aj denote the
+AUROC with which signal j separates the known-validation
+rows from the 5,044 unknown tuning rows; no test-side
+known row enters this step. The fusion weight is the chance-
+corrected AUROC, renormalised into a convex combination:
+wj = max(0, aj − 0.5) ∑7
+i=1 max(0, ai − 0.5)
+, wj ≥ 0, ∑ j wj = 1.
+(10)
+A signal that separates no better than chance on the tuning
+slice drops out. We anchor the weighted sum against
+device-Mahalanobis with a pointwise maximum, which holds
+the fused score at the device-Mahalanobis level on rows
+where the auxiliary signals dilute it:
+sacc(x) = max
+(
+w⊤s(x), Cmaha(x) ) . (11)
+No logistic regression, no bias term and no sigmoid enter the
+deployed scorer. Table 7 gives the tuning AUROC and the
+resulting weight for each signal.
+TABLE 7. Per-signal tuning AUROC on validation positives plus the 5,044
+unknown tuning rows, and the convex weight each signal receives.
+Weights are non-negative and sum to one. Energy, raw-Mahalanobis and
+class-Mahalanobis land at or below chance on the tuning slice and
+receive no weight; ViM-residual and device-Mahalanobis carry 71% of the
+mass between them.
+6) TWO-TEMPERATURE CALIBRATION
+We fit two scalar temperatures by minimising negative log-
+likelihood, one per track:
+T ⋆ = arg min
+T
+NLL
+(
+softmax(zcs/T )
+)
+= 0.9937, (12)
+T ⋆ os = arg min T NLL ( softmax(zos/T ) ) = 2.0256. (13)
+The closed-set T ⋆ sits near identity because the stacked
+ensemble is already calibrated; the open-set T ⋆ os is larger
+because the backbone is over-confident. The closed-set
+calibrated probabilities are
+pT (y = k | x) = softmax(zcs(x)/T ⋆)k, (14)
+and we report ECE over B = 15 uniform bins:
+ECE =
+B∑
+b=1
+|Db|
+N
+⏐⏐acc(Db) − conf(Db) ⏐⏐. (15)
+7) RISK-AWARE SELECTIVE PREDICTION
+For a rejection penalty λ and a confidence threshold τ, the
+selective risk is
+R(τ) =
+[
+1 − acc
+(
+{x : C(x) ≥ τ}
+)]
++ λ
+(
+1 − cov(τ)
+)
+, (16)
+with cov(τ) = |{x : C(x) ≥ τ}|/N. A correctness-AUROC
+diagnostic
+cAUROC(s) = Pr
+[
+s(xi) > s(xj)
+⏐⏐ yi = ˆyi, yj ̸= ˆyj ] (17)
+ranks confidence signals by how well they separate correct
+from incorrect closed-set predictions. The temperature-
+scaled closed-set max probability Cstk(x) = maxk pT (y =
+k | x) achieves cAUROC 0.9220; the hybrid score
+reaches 0.5722, the open-set max probability 0.7188, and
+device-Mahalanobis alone 0.5231. We use Cstk as the selec-
+tive signal. At
+λ = 0.5 we obtain τ ⋆ = 0.4623 with risk 0.0923,
+against the reject-nothing baseline 0.0951. We do not
+claim that open-set fusion improves selective prediction: the
+open-set fusion is optimised for unknown rejection, not in-
+distribution correctness, and the cAUROC numbers reflect
+that separation.
+8) THREE-WAY DECISION RULE
+Let sacc(x) ∈ [0, 1] denote the fused acceptance score of
+(11). Higher values carry stronger in-distribution evidence,
+matching the orientation of all seven signals in s(x), so τopen
+is a lower acceptance cut and a flow falls to REJECT when it
+scores below the cut. The pipeline emits REJECT, ABSTAIN,
+or LABEL per sample:
+ˆo(x) =
+
+
+
+REJECT if sacc(x) < τopen,
+ABSTAIN else if Cstk(x) < τ ⋆,
+arg max
+k
+pT (y = k | x) otherwise.
+(18)
+We set τopen = 0.588 by maximising F1 on the unknown class
+over the validation positives and the 5,044 unknown tuning
+150988 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+rows. That cut catches 98.4% of the unknown evaluation
+rows at precision 0.332 and sends 26.7% of known test
+traffic to review; Fig. 6 gives the trade at every operating
+point. Algorithm 1 applies the same comparison. Under an
+OOD-probability convention the rule reads 1−sacc(x) against
+1 − τopen.
+D. INFERENCE-TIME PIPELINE
+Inference runs in nine ordered steps. Steps 1–4 produce
+the closed-set label and confidence; steps 5–8 produce the
+open-set acceptance score; step 9 fuses both into the three-
+way decision.
+1) Feature pipeline. Apply the saved scaler to the raw
+flow xraw. The closed-set path keeps all 177 engineered
+features (xcs ∈ R177); the open-set path applies the
+saved 52-feature selector (xos ∈ R52).
+2) Closed-set forward pass. Score x through Light-
+GBM, XGBoost, and CatBoost; concatenate the three
+six-dimensional softmax outputs into m(x) ∈ R18.
+3) Stacking and per-class threshold. Apply the LR
+meta-learner pens = LR(m(x)) and pick ˆy(x) =
+arg maxk pens(k)/τk.
+4) Calibrated confidence. The calibrated confidence score
+is
+Cstk(x) = max k softmax
+(
+zcs(x)/T ⋆) k . (19)
+5) Leaf embedding and SVD projection. Score x through
+the open-set backbone, extract the 300 sampled leaf
+indices, project through the saved SVD matrix to
+φ(x) ∈ R150.
+6) Min-over-devices Mahalanobis. Compute distd(x) for
+every d ∈ {1, . . . , 7} using the saved (µd, 6−1 d ), take
+the minimum, range-normalise to Cmaha(x) ∈ [0, 1].
+7) Auxiliary OOD signals. Compute energy E(x), k-NN
+distance, raw-Mahalanobis, class-Mahalanobis, and
+ViM residual from the same φ(x) and the open-set max
+probability.
+8) Acceptance-score fusion. Concatenate the seven sig-
+nals into s(x) ∈ R7, take the convex weighted sum
+w⊤s(x) with the saved weights of Table 7, and anchor
+it against Cmaha(x) through a pointwise maximum.
+9) Three-way decision. Apply the rule in (IV-C8) with
+τopen = 0.588 and τ ⋆ = 0.4623.
+Algorithm 1 states the same pipeline in compact pseu-
+docode.
+V. EXPERIMENTAL RESULTS
+We describe the setup, then report closed-set classifica-
+tion, open-set detection, calibration audit, selective pre-
+diction, ablation, statistical validation, hyperparameter sen-
+sitivity, temporal-feature ablation, device-label robustness,
+and cross-dataset replication after retraining on IoT-23 and
+N-BaIoT.
+Algorithm 1 DA-DCC-IDS Inference (per flow)
+Require: Raw flow xraw; saved artefacts: scaler, open-
+set 52-feature selector, stacked closed-set head
+{LGB, XGB, CB, LRstk}, per-class thresholds τc,
+closed-set temperature T ⋆, open-set backbone, SVD
+matrix U, per-device (µd, 6−1 d ) for d = 1 . . . 7, convex
+fusion weights w with w ≥ 0 and ∑ j wj = 1, reject
+threshold τopen, abstain threshold τ ⋆.
+Ensure: Decision y ∈ {ˆy, abstain, reject}.
+1: xcs ← scale(xraw) ∈ R177; xos ← select(scale(xraw)) ∈
+R52
+2: pLGB, pXGB, pCB ← booster softmaxes on xcs
+3: m(x) ← [pLGB∥pXGB∥pCB]
+4: pens ← LRstk(m(x))
+5: ˆy ← arg maxk pens(k)/τk
+6: Cstk ← maxk softmax(zcs(xcs)/T ⋆)k
+7: ℓ(x) ← 300 sampled leaf indices from open-set
+backbone on xos
+8: φ(x) ← U ℓ(x) ∈ R150
+9: dist(x) ← mind
+√
+(φ(x)−µd)⊤6−1 d (φ(x)−µd)
+10: Cmaha ← rangeNorm(dist(x))
+11: compute E(x), k-NN, Mraw, Mcls, RViM, Cprob
+12: s(x) ← [Cprob, Cmaha, E, kNN, Mraw, Mcls, RViM]
+13: sacc ← max
+(
+w⊤s(x), Cmaha )
+14: if sacc < τopen then
+15: return reject
+16: else if Cstk < τ ⋆ then
+17: return abstain
+18: else
+19: return ˆy
+20: end if
+A. SETUP
+We implement the pipeline in Python 3.13 with NumPy 2.4.3,
+LightGBM 4.5, XGBoost 2.1, CatBoost 1.2, scikit-learn 1.6,
+SciPy, pandas, matplotlib, and seaborn. All experiments use
+random seed 42. Training and inference run on an eight-core
+x86-64 laptop with 16 GB RAM and no GPU. We average
+per-sample latency over 10,000 forward passes after a 1,000-
+sample warm-up.
+Splits. Closed-set burst-grouped: 176,037 train / 37,558
+validation / 37,435 test. Open-set backbone re-aligned onto
+the same partition sizes. Unknown set: one-time 5,044 /
+5,045 tune / eval split. Cross-dataset experiments use a
+capture-grouped StratifiedGroupKFold split with a five-
+check audit.
+Hyperparameters. LightGBM: max_depth 8, num_leaves
+90, learning_rate 0.05, n_estimators 600, subsample 0.8, col-
+umn_subsample 0.8, ℓ1 0.01, ℓ2 0.1, early stopping patience
+50. XGBoost: tree_method hist, max_depth 7, learning_rate
+0.05, n_estimators 500, same subsampling and regularisation,
+min_child_weight 5; we run the full 500 iterations without
+explicit early stopping on the multiclass head. CatBoost:
+VOLUME 14, 2026 150989
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+depth 8, learning_rate 0.05, iterations 800 with early
+stopping (od_wait 50), l2_leaf_reg 3.0, Bernoulli bootstrap
+(subsample 0.8), TotalF1 eval metric. Sample weights follow
+wc ∝ 1/fc with a 3× boost on attack classes (the same
+scheme runs across LightGBM, XGBoost, and CatBoost).
+Table 8 lists the search grid used for the main tuning-critical
+parameters.
+TABLE 8. Deployed hyperparameters and the exploratory ranges. The
+deployed configuration was fixed manually; no exhaustive
+hyperparameter sweep was used.
+Metrics. Closed-set: accuracy, macro precision, macro
+recall, macro F1, weighted F1, one-vs-rest AUROC. Open-
+set: AUROC, AUROC20, FPR at 95% TPR, PR-AUC.
+AUROC20 is the mean true-positive rate over the band FPR ∈
+[0, 0.20], that is 1 0.20 ∫ 0.20 0 TPR(u) du. A scorer with a large
+block of tied scores can carry the empirical ROC across
+FPR = 0.20 without placing a vertex inside the band,
+so we interpolate TPR at FPR = 0.20 and close the integral
+there. Integrating only up to the last observed vertex below
+0.20 while dividing by the full band width under-reports the
+metric by the ratio of the two widths, and the effect is severe
+for the geometric scorers: the device-Mahalanobis score has
+a 4,045-row tie block that places its last vertex at FPR =
+0.054. Calibration: ECE, MCE, Brier over 15 uniform bins.
+Selective prediction: minimum risk under λ ∈ {0.1, 0.5, 1.0}.
+B. CLOSED-SET RESULTS
+Table 9 reports macro metrics; Table 10 reports per-
+class breakdown; Fig. 5 shows the confusion matrix. The
+validation-tuned per-class thresholds are τbackdoor = 0.120,
+τddos = 0.100, τinjection = 0.200, τnormal = 0.040, τpassword =
+0.120, and τransomware = 0.180.
+The closed-set track reaches macro F1 0.8673 under the
+burst-grouped split with absolute-time features removed.
+Three pipeline choices drive the number: stacking with an
+LR meta-learner over three diverse boosters; the per-class
+threshold tuner; and removal of absolute-time features (P8).
+The open-set backbone, evaluated as a stand-alone classifier
+on the same test partition, reaches F1-macro 0.2954 and
+AUROC 0.7357. It is not designed to compete on label
+TABLE 9. Closed-set results on the TON_IoT burst-grouped test partition
+(37,435 samples). Macro averages.
+TABLE 10. Per-class metrics on the TON_IoT burst-grouped test partition.
+Ransomware is the bottleneck: precision is high but recall sits at 0.5935.
+production; it supplies the per-device geometry that the
+reject-score path needs.
+C. OPEN-SET RESULTS
+Table 11 compares ten detection rules on the 5,045-sample
+evaluation partition. Fig. 6 overlays the ROC curves. Every
+baseline was tuned on the same 5,044-sample tuning slice
+as DA-DCC-IDS; KNN’s k swept {10, 25, 50, 100, 200},
+the energy temperature swept {1, T ⋆ os, 2T ⋆ os}, and the raw-
+Mahalanobis ε used the same grid as the device-Mahalanobis
+stage.
+Three observations follow. Probability-based rules and
+their calibrated variants sit close to a coin flip with FPR@95
+above 0.92 (raw max probability 0.5504, entropy 0.5729,
+temperature-scaled 0.5586) because XSS and scanning look
+HTTP-like and no single softmax axis separates them.
+Each isolated novelty signal is also weak (Energy 0.4625,
+KNN 0.2426, Raw-Maha 0.5070, Class-Maha 0.5999, ViM
+0.6301). The min-over-devices Mahalanobis signal raises
+AUROC to 0.9491 and drops FPR@95 to 0.294. The
+seven-signal fusion reaches AUROC 0.9608 (+0.012 over
+per-device alone) and lifts AUROC20 from 0.854 to 0.865 in
+the FPR ≤ 0.20 region a gateway operates in. Both
+geometric scorers already hold a mean true-positive rate
+above 0.85 inside that band, so the fusion refines an operating
+point the per-device geometry establishes rather than creating
+one. Five neural-network OOD baselines (Softmax MSP,
+ODIN, OpenMax, Mahalanobis-NN, Deep Ensemble MSP)
+fall in the 0.52–0.56 AUROC band on the same partition; the
+LightGBM leaf-embedding manifold carries the geometric
+150990 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+FIGURE 5. Confusion matrix on the TON_IoT burst-grouped test partition (37,435 samples). Rows are true
+labels, columns are predictions.
+TABLE 11. Open-set detection on the TON_IoT evaluation partition (37,435 known test rows against 5,045 unknown evaluation rows). DA-DCC-IDS is the
+seven-signal convex-weight fusion fitted on validation positives plus the unknown tuning slice. AUROC20 uses the interpolated estimator of Section V-A.
+Three scorers in the upper block cross FPR = 0.20 inside a tie block wide enough to matter, and their last vertex below the cut falls at 0.171
+(raw-Mahalanobis), 0.054 (device-Mahalanobis) and 0.081 (the fusion). Every other scorer places a vertex at or beside 0.20, so interpolation moves it by
+at most 0.003. The bottom block adds five neural-network OOD baselines on the same partition.
+signal that neural embeddings do not surface on tabular IoT
+flow features.
+1) ZERO-SHOT LEAVE-ONE-FAMILY-OUT PROTOCOL
+The primary protocol of Table 11 draws its 5,044 tuning
+negatives from both held-out families, so the weight fit has
+seen labelled rows of the family it later scores. That measures
+labelled-OOD detection, and we do not present it as open-set
+recognition of a family the system has never met. This
+subsection reports the zero-shot case.
+We compute the tuning AUROC aj of (11) from one
+unknown family alone and evaluate on test positives plus
+VOLUME 14, 2026 150991
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+FIGURE 6. ROC curves for open-set detection rules on the 5,045-sample evaluation partition under the leak-free
+protocol. DA-DCC-IDS reaches AUROC 0.9608; min-over-devices Mahalanobis reaches 0.9491.
+the other family, which contributes nothing to the weights,
+to the device Gaussians, or to any threshold. Rotation A fits
+on XSS and scores scanning; Rotation B fits on scanning and
+scores XSS. The evaluated family is unseen at fit time in both
+rotations, which is the zero-shot condition a gateway meets
+when a new attack family arrives. Table 12 reports both.
+TABLE 12. Zero-shot leave-one-family-out results on TON_IoT against the
+labelled-OOD primary protocol. The primary row tunes on a random half
+of XSS and scanning together. Rotation A tunes on XSS alone and scores
+scanning; Rotation B reverses the two. In both rotations the evaluated
+family contributes nothing to the fit.
+Tuning on XSS and scoring scanning gives AUROC
+0.972 (AUROC20 0.898, FPR@95 0.238, PR-AUC 0.997).
+Reversing the two gives AUROC 0.952 (AUROC20 0.841,
+FPR@95 0.315, PR-AUC 0.992). Neither rotation falls below
+the labelled-OOD primary protocol at 0.961, and the worst
+rotation stays above the device-Mahalanobis baseline of
+0.949. The headline number therefore does not depend on the
+fusion having seen the family it scores.
+Two caveats bound the claim. The rotations transfer
+between two families inside one corpus, so they show
+that the weights carry across families rather than across
+attack taxonomies; the unseen-device limit in Scenario E of
+Section V-J marks where the geometry stops transferring. The
+range normalisers of the five auxiliary signals also read the
+evaluated family’s values, as the note under Table 6 records,
+so the rotations are zero-shot in the weight fit and transductive
+in the scaling. The two rotations agree to within 0.06 on every
+metric, and the direction is the one the tuning budget predicts:
+XSS supplies 6,116 tuning rows against 3,973 for scanning,
+so the rotation that fits on scanning estimates each aj from the
+smaller slice and scores 0.06 lower.
+D. CALIBRATION AUDIT
+We treat two-temperature scaling as an audit. The closed-set
+track produces calibrated logits by construction through
+the LR meta-learner over three diverse boosters, and the
+temperature step confirms the scale rather than correcting a
+broken one. Fig. 7 shows reliability diagrams before and after
+the audit; Table 13 quantifies the metrics.
+150992 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+FIGURE 7. Reliability diagrams for the closed-set stacked ensemble across 15 uniform bins. The two curves overlap because T ⋆ sits within 1% of identity.
+TABLE 13. Closed-set calibration metrics, pre- and post-scaling at
+T ⋆ = 0.9937. The ensemble is already near-calibrated; temperature
+scaling shifts every metric by less than 0.002.
+The closed-set stacked ensemble is already calibrated.
+We do not present temperature scaling as a contribution;
+we present it as a verification that the stacked logits sit
+on the correct probability scale. The open-set T ⋆ os =
+2.0256 documents that the backbone needs softening before
+its max probability enters the fusion.
+E. SELECTIVE PREDICTION
+Fig. 8 compares Cstk against the hybrid score under
+λ ∈ {0.1, 0.5, 1.0}. At full coverage the accuracy is 0.9049.
+At τ ⋆ = 0.4623 the system rejects about 5 % of inputs and
+the minimum risk drops to 0.0923 against the reject-nothing
+baseline 0.0951. The correctness-AUROC ranking selects
+Cstk (0.9220) over the open-set max probability (0.7188),
+the device-Mahalanobis confidence (0.5231), and the hybrid
+score (0.7056). The hybrid score detects OOD samples but
+ranks closed-set errors near random, which is the expected
+behaviour: the open-set fusion optimises unknown rejection,
+not in-distribution correctness.
+F. ABLATION STUDY
+Table 14 reports nine ablations of the full framework.
+Five findings follow. The per-device density score carries
+the open-set headline: replacing it with predictive entropy
+drops AUROC from 0.9608 to 0.5729. The seven-signal
+fusion adds 1.17 AUROC points over per-device Mahalanobis
+alone (AUROC 0.9608 vs. 0.9491) and lifts AUROC20
+from 0.854 to 0.865. The imbalance-mitigation steps
+refine the closed-set head rather than carry it. Replacing
+the tuned per-class thresholds with a uniform cut costs
+0.0048 F1-macro (0.8673 against 0.8625), and retraining
+the three boosters with uniform sample weight costs
+0.0036 (0.8673 against 0.8637); the first figure matches
+the 0.0052 gain the threshold sweep records on validation,
+where F1-macro moves from 0.8781 to 0.8833. What the
+closed-set number rests on is the stacked ensemble itself:
+the open-set backbone, scored as a stand-alone classifier on
+the same partition, reaches F1-macro 0.2954. Calibration
+has negligible effect on AUROC and F1; we present it as
+audit, not contribution. The hierarchical S2 variant produces
+identical AUROC, F1, and ECE to the flat-plus-thresholds
+rule. S2 carries no weight in the merged-stack configuration
+and we keep the flat design.
+G. STATISTICAL VALIDATION
+The trustworthiness coverage matrix against prior work
+appears in Table 1 (Section II-E); this subsection reports
+statistical robustness of the open-set headline.
+1) BOOTSTRAP CONFIDENCE INTERVALS AND STATISTICAL
+PROTOCOL
+We hold every fitted model, every device Gaussian and
+every fusion weight fixed, then resample the evaluation slice
+(37,435 known test rows plus 5,045 unknown evaluation
+VOLUME 14, 2026 150993
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+FIGURE 8. Risk curves for Cstk versus the hybrid confidence Chyb at λ ∈ {0.1, 0.5, 1.0}. The minimum at λ = 0.5 sits at
+τ⋆ = 0.4623 with risk 0.0923.
+TABLE 14. Ablation study. AUROC is open-set AUROC on the 5,045-sample evaluation slice; F1-macro is closed-set test F1 on the 37,435-sample partition;
+ECE is closed-set head ECE after T ⋆. The AUROC column is invariant to closed-set weight optimisation because the reject path runs on the open-set
+backbone; the F1 column is invariant to the per-device geometry and density components because they are open-set scores.
+rows) 1,000 times with replacement and recompute each
+metric on the resampled rows. No scorer is refitted inside
+the loop, so the intervals measure sampling variability of
+the test set and not variability of the fit. We report 95%
+percentile intervals (no bias-corrected acceleration). Two
+independent draws, one over the known rows and one over
+the unknown rows, give every replicate the same 37,435
+to 5,045 ratio. Paired tests reuse each draw across scorers
+and report a two-sided p on the aligned 1AUROC values.
+Cross-dataset McNemar tests on closed-set predictions are
+paired by sample index. We do not apply a Bonferroni
+or Benjamini-Hochberg correction across the 22 baseline
+comparisons in Section V-K; reported p-values are pair-
+wise. Even under a conservative Bonferroni correction at
+the 0.05 family-wise level (α′ = 0.05/22 = 0.0023), all
+22 comparisons remain significant. Table 15 reports the
+resulting 95% percentile intervals on AUROC, AUROC20,
+and FPR@95 for the four scorers that matter operationally.
+Holding the scorers fixed narrows every interval against
+a protocol that refits inside the loop, because the remaining
+spread measures test-set sampling alone. The DA-DCC-
+IDS and device-Mahalanobis AUROC intervals no longer
+overlap, and the paired draws put the fusion lift at
++0.0118 with a 95% interval of [+0.0106, +0.0130]
+and p < 10−3. Probability-based intervals sit near
+TABLE 15. Bootstrap 95% percentile intervals over 1,000 stratified
+resamples of the 42,480-row evaluation slice (37,435 known test rows
+plus 5,045 unknown evaluation rows), with every scorer held fixed across
+resamples. AUROC20 uses the interpolated estimator of Section V-A.
+0.55. The IoT-23 and N-BaIoT cross-dataset paired-
+bootstrap comparisons in Section V-K produce a 1AUROC
+that is significant against every deep-learning base-
+line at p < 10−3 under Bonferroni correction at
+α′ = 0.05/22 = 0.0023.
+2) EFFECT SIZE ON THE OPERATING REGION
+AUROC20 gives the mean true-positive rate over FPR ≤
+0.20, the region a deployed gateway runs in. The fusion lifts
+it from 0.854 (device-Mahalanobis alone) to 0.865. The gain
+is small in absolute terms because the per-device geometry
+already recovers most of the band, and the paired bootstrap
+still separates the two: 1AUROC20 = +0.0110 with a 95%
+150994 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+interval of [+0.0081, +0.0138] and p < 10−3 over 1,000
+stratified resamples. A gateway holding false alarms under
+20% catches 86% of unknown-family flows.
+H. HYPERPARAMETER SENSITIVITY
+Table 16 reports a one-at-a-time sensitivity sweep around the
+operating point.
+TABLE 16. One-at-a-time sensitivity around the operating point. Each row
+varies one parameter; the others stay at ε = 10−3, T ⋆ = 0.9937, λ = 0.5.
+The Mahalanobis AUROC peaks at ε = 10−3 and
+collapses to 0.8155 at ε = 10−2. The closed-set T ⋆ between
+0.95 and 1.05 shifts ECE by less than 0.001. The rejection
+weight λ controls the operating point on the coverage-
+accuracy curve.
+I. TEMPORAL-FEATURE ABLATION: THE CENTRAL
+FINDING
+This subsection reports the result that names the paper.
+We rebuild the closed-set stack on Xtr,cs/Xv,cs/Xte,cs with
+every tf_*, win_*, lag_*, and seq_* column dropped (177
+features → 48 features), same hyperparameters, same
+per-class threshold tuning. We re-score the open-set fusion on
+the same partition. Table 17 reports the result on TON_IoT.
+TABLE 17. Temporal-feature ablation on TON_IoT. Removing all tf_*,
+win_*, lag_*, and seq_* features sharply reduces closed-set
+performance while leaving open-set AUROC unchanged. This indicates
+that the geometric reject layer is decoupled from temporal
+predictiveness, whereas the closed-set classifier is not.
+Fig. 9 visualises the gap. Closed-set classification
+on TON_IoT relies heavily on runtime-observable burst
+dynamics. We characterise the closed-set system as a
+burst-behavioural IDS under observable runtime dynamics,
+not as a timing-independent flow IDS. Burst behaviour
+remains observable at deployment time, so the dependency
+is operationally legitimate. The reject layer is decoupled
+from temporal predictiveness; the closed-set head is not. The
+leaf-SVD manifold uses the open-set backbone, which never
+had temporal features in the first place, so its AUROC of
+0.9608 is unchanged under the same removal.
+The same ablation on the cross-dataset corpora shows
+different dependencies. On IoT-23, closed-set F1-macro-
+present drops only marginally (0.5406 to 0.5066) when
+temporal columns are removed. On N-BaIoT, removing
+every Kitsune statistic and keeping only the 9 device-one-
+hot features collapses F1 from 0.9975 to 0.0600: N-BaIoT
+is almost entirely defined by its rolling-window features.
+We document this disclaimer next.
+N-BaIoT disclaimer. The N-BaIoT features published
+with the dataset are derived from rolling traffic-aggregation
+windows (Kitsune damped statistics over packet inter-
+arrival times, byte counts, jitter). Temporal dynamics are
+intrinsic to the benchmark by construction. The near-perfect
+closed-set F1 on N-BaIoT therefore reflects the strength
+of those window features for this 11-class problem, not
+memorisation. Dropping every Kitsune statistic and keeping
+only the 9 device-one-hot features collapses N-BaIoT F1
+from 0.998 to 0.060. The dataset is almost entirely defined
+by its rolling telemetry, not by device identity.
+J. DEVICE-LABEL ROBUSTNESS
+The deployed open-set scorer is the minimum Mahalanobis
+distance over all training-device distributions. It does not
+require knowing the inference-time device label. We test five
+scenarios on TON_IoT to make this explicit. Table 18 reports
+the result.
+TABLE 18. Device-label robustness on TON_IoT. Scenario A is the
+single-device-conditioned variant (not the deployed scorer); B is the
+min-over-all-devices score that corresponds to the paper headline. Noisy,
+spoofed, and unseen-device scenarios document how the deployed
+scorer behaves under adverse device-label inputs.
+Cross-dataset robustness shows the same min-over-all
+pattern. The cross-dataset cells use older scenario labels
+(‘‘A. per-device (baseline)’’ and ‘‘B. missing label (min-over-
+all)’’) but the mapping is identical. On N-BaIoT, per-device
+geometry is already strong on Kitsune features (A = 0.898)
+and the min-over-all aggregation does not change much
+(B = 0.894). On IoT-23, per-device is weak (A = 0.560)
+because capture-ID is a poor device proxy, but min-over-all
+rescues it (B = 0.906), consistent with the TON_IoT finding.
+Fig. 10 visualises the seven scenarios.
+VOLUME 14, 2026 150995
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+FIGURE 9. Temporal-feature ablation on TON_IoT. Closed-set F1 drops 0.54 when tf_*, win_*, lag_*, and seq_* columns are
+removed; open-set AUROC stays at 0.961.
+FIGURE 10. Device-label robustness on TON_IoT. Scenario B (min-over-all-devices, the deployed scorer) reaches AUROC 0.949 and
+FPR@95 0.292. Single-device-conditioned, noisy, and unseen-device scenarios are near chance.
+Two limits follow. The framework assumes that unknown
+traffic remains geometrically proximate to at least one
+known device manifold; truly novel device families are
+not handled (scenario E, AUROC near 0.50 on TON_IoT
+and IoT-23). Scenario B is the deployed scorer; the min-
+over-all-devices formulation does not require a trustworthy
+device label at inference time. Scenarios A, C, D, and
+E are diagnostics reported for full transparency about
+single-device-conditioned, noisy, spoofed, and unseen-device
+inputs. The term device-manifold-aware throughout this
+paper refers specifically to Scenario B geometry; it does not
+imply single-device-conditioned inference.
+K. CROSS-DATASET REPLICATION AFTER RETRAINING ON
+IoT-23 AND N-BaIoT
+We retrain the full pipeline on IoT-23 [46] and N-BaIoT
+[47] under a capture-grouped split and benchmark five
+deep-learning baselines on the same partitions: MLP,
+1D-CNN, LSTM, autoencoder with classification head,
+and Transformer encoder. The evaluation is cross-dataset
+replication after retraining rather than a strict train-on-
+one-corpus/test-on-another-corpus transfer experiment; the
+pipeline architecture, hyperparameters, and preprocessing
+chain are held fixed across the three corpora, but the boosters
+and the per-device Gaussians are refitted on each corpus’s
+train partition. We report per-sample inference latency on a
+CPU thread as an edge-deployment proxy.
+1) DATASETS AND CAPS
+IoT-23. Stratosphere Lab IoT-23 [46] ships 23 Zeek captures
+of IoT malware traffic plus benign captures. We extract
+per-flow conn-log features (duration, orig_bytes, resp_bytes,
+orig_pkts, resp_pkts, proto, conn_state). Per-class samples
+150996 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+capped at 8,000 rows; per-file rows capped at 200,000 (or
+800 MB, whichever comes first).
+N-BaIoT. Meidan et al. released N-BaIoT [47] with
+9 commercial IoT devices subjected to Mirai and Gafgyt
+malware, with Kitsune statistical feature extraction. Per
+(device, family, attack) cell capped at 2,500 rows.
+2) CAPTURE-GROUPED SPLIT WITH AUDIT
+We use StratifiedGroupKFold with the Zeek capture file (IoT-
+23) or the device-family-attack cell (N-BaIoT) as the group
+variable. No group appears in both train and test. An audit
+prints PASS/FAIL on five checks:
+1) index disjoint (no overlap of row indices between train,
+validation, and test),
+2) group disjoint (no capture-or-cell appears across the
+train/test boundary),
+3) no duplicate rows across splits,
+4) class coverage plausible (every class has at least
+20 train rows),
+5) unknown-class hold-out non-empty.
+The audit returns PASS on all five for both corpora. When
+a class lives entirely inside test-side groups, those rows are
+dropped with an ‘‘absent from train’’ warning. On IoT-23 this
+drops three minority labels from the test partition. We report
+F1-macro-present (over classes present in test) alongside the
+raw F1-macro that includes the phantom zero-support classes.
+3) DEEP-LEARNING BASELINES AND FAIRNESS PROTOCOL
+Every baseline trains under the same train/val/test partition
+and the same StandardScaler (fitted on train). All baselines
+use Adam at 10−3 with batch size 512 and plain cross-entropy
+(no class-balanced weighting on the DL side, by design:
+the DA-DCC-IDS booster stack uses class-balanced sample
+weights, but the deep models run out-of-the-box to keep
+the comparison representative of how the DL baselines are
+typically deployed). The training budget is 12 epochs for
+the closed-set track and 10 epochs for the open-set track;
+the best validation-F1 checkpoint is retained across epochs.
+Hyperparameters follow canonical defaults from the IoT-IDS
+deep-learning literature; we did not tune them further and we
+report this as a fairness limitation rather than a strength.
+MLP. Three layers {F → 128 → 64 → K} with ReLU
+and 0.3 dropout between each fully connected layer.
+1D-CNN. Two Conv1D blocks over the feature vector
+treated as a length-F sequence: Conv1d(1, 16, kernel 5, pad
+2) + ReLU + MaxPool1d(2), then Conv1d(16, 32, kernel 3,
+pad 1) + ReLU + AdaptiveAvgPool1d(8). The flattened
+256-dim output passes through Linear(256, 64) + ReLU +
+Dropout(0.3) + Linear(64, K).
+LSTM. Chunked-feature LSTM with hidden 32 and one
+unidirectional layer. We reshape the F-dimensional feature
+vector into a sequence of length 8 over ⌈F/8⌉ channels. Plain
+feature-as-sequence (seq=F) produced unstable training
+(gradient norms above 103 within the first epoch on both IoT-
+23 and N-BaIoT), so the chunked reshape is what we report.
+Autoencoder. Encoder {F → 128 → 32}, decoder
+{32 → 128 → F}, plus a Linear(32, K) classification
+head at the latent. Loss is cross-entropy plus 0.1×MSE on
+the reconstruction. OOD scoring uses reconstruction error
+(Recon), MSP, and energy.
+Transformer. Chunked-token Transformer with dmodel =
+32, two heads, one encoder layer, feedforward dimension
+64, dropout 0.2, mean-pooled output, and a linear head. The
+chunked reshape is the same as for the LSTM.
+OOD scores per baseline: MSP (max softmax probability)
+and Energy (− log ∑ k exp(zk)) for every model, plus recon-
+struction error for the autoencoder. Each baseline’s reported
+number is the best of its own OOD scores on the 5,044-
+sample tuning slice the DA-DCC-IDS fusion also uses; no
+extra rounds of architecture search shift the ranking.
+Why deep-learning OOD scores underperform under
+capture-grouped splits. The capture-grouped split forces
+every model to generalise across recording groups it has
+not seen in training. The five deep-learning backbones
+still classify the in-distribution traffic well (closed-set F1
+0.39–0.86 in Table 19); their OOD scores fail because
+they read confidence from the same softmax distribution
+that already misclassifies the unseen capture’s traffic. This
+is the standard MSP and Energy failure mode under
+distribution shift, and it is the failure mode the per-device
+Mahalanobis geometry is designed to avoid. We are not
+claiming the deep-learning baselines are weak classifiers.
+We are reporting that their OOD scores transfer poorly
+across captures. Stronger deep-learning OOD scoring (e.g.,
+reciprocal points [23], ODIN, deep ensembles) could narrow
+the gap and is a natural follow-up.
+4) CLOSED-SET CROSS-DATASET RESULTS
+Table 19 reports F1-macro-present, F1-weighted, accuracy,
+McNemar paired-test p-value against DA-DCC-IDS, and
+per-sample CPU latency. Fig. 11 visualises the bars.
+DA-DCC-IDS shows higher F1-macro than every
+deep-learning baseline on both corpora, with McNemar
+paired-test p < 0.001 in every comparison. The IoT-23
+F1-macro of 0.541 looks low but reflects the capture-grouped
+split: three labels live only inside test-side captures and
+contribute zero macro support. The F1-weighted (0.933) and
+accuracy (0.937) confirm the model handles the bulk of IoT-
+23 traffic well. The corresponding raw F1-macro (including
+phantom zero-support classes) is 0.432 and appears in the
+supplementary CSV. On N-BaIoT, where every class appears
+on both sides of the split, DA-DCC-IDS reaches F1-macro
+0.998 against the deep-learning band of 0.807–0.858. Read
+this in light of the N-BaIoT disclaimer in Section V-I: the
+dataset is built from rolling Kitsune windows, and the gap
+reflects benchmark structure, not memorisation.
+5) OPEN-SET CROSS-DATASET RESULTS
+Table 20 reports open-set AUROC, FPR@95, PR-AUC,
+and paired-bootstrap significance against DA-DCC-IDS for
+VOLUME 14, 2026 150997
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+TABLE 19. Cross-dataset closed-set results. F1-macro is the present-classes macro (classes with non-zero test support); F1-weighted weighs by support.
+McNemar p tests paired predictions against DA-DCC-IDS. Per-sample latency is single-row CPU inference, microseconds.
+FIGURE 11. Closed-set F1-macro-present per model on IoT-23 (left) and N-BaIoT (right). DA-DCC-IDS in green; deep-learning baselines in
+purple. Error bars are 95% bootstrap intervals over 1,000 resamples.
+each (dataset, scorer) combination. Fig. 12 visualises the
+AUROCs.
+Three patterns emerge.
+The DA-DCC-IDS fusion is the only score with AUROC
+above 0.90 on both corpora (0.973 on IoT-23 and 0.946 on
+N-BaIoT). Every deep-learning OOD score that performs
+well on one corpus drops or inverts on the other. Autoencoder
+reconstruction reaches AUROC 0.760 on N-BaIoT (best
+deep-learning OOD on that corpus) but inverts on IoT-23
+(AUROC 0.147). The N-BaIoT inversion of MLP, CNN, and
+autoencoder OOD scores is also visible.
+LSTM and Transformer MSP and Energy AUROC values
+on IoT-23 sit below 0.05. The model is more confident
+on unknown attacks than on known ones. This inversion is
+the failure mode the calibrated-density design is intended
+to prevent: when the backbone has no anchor on the in-
+distribution geometry, its confidence runs in the wrong
+direction on shifted traffic. Standard temperature scaling on
+the same backbone does not fix the inversion because the
+geometry, not the temperature, is wrong.
+DA-DCC-IDS records the lowest FPR@95 on both
+corpora (0.069 on IoT-23 and 0.298 on N-BaIoT). The
+N-BaIoT FPR@95 is higher than on TON_IoT because
+Kitsune features are tighter and the in-distribution clusters
+overlap more under capture-grouped splits; the AUROC
+of 0.942 still places DA-DCC-IDS above every baseline.
+All paired-bootstrap comparisons across both corpora return
+p < 0.001.
+6) INFERENCE LATENCY ON CPU AS EDGE PROXY
+Per-sample latency on a single CPU thread is 3.30 ms on IoT-
+23 (303 samples/s) and 5.58 ms on N-BaIoT (179 samples/s),
+against 53.3 µs on TON_IoT. The 40-fold gap is dominated
+by single-row inference overhead in three boosters; batched
+inference at 1,000 rows raises throughput by roughly two
+orders of magnitude. We do not deploy on a physical edge
+device beyond CPU benchmarking; per-sample latency on
+commodity CPU stands in as an edge-deployment proxy.
+A Raspberry Pi 4 with 4 GB RAM processed 500–1,000
+TON_IoT samples per second in our on-device timing;
+150998 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+TABLE 20. Cross-dataset open-set detection. AUROC, FPR@95, and PR-AUC on the held-out unknown set per corpus. ‘‘Inverted’’ marks AUROC below 0.5
+(the score is more confident on unknowns than knowns). 1AUROC and p are the paired-bootstrap difference DA-DCC-IDS vs. baseline.
+FIGURE 12. Open-set AUROC per model and dataset. DA-DCC-IDS stays above 0.94 on both corpora. Standard deep-learning OOD scores
+(MSP, Energy, Reconstruction) show lower AUROC and sometimes invert on at least one corpus.
+the IoT-23 and N-BaIoT figures here are CPU-baseline
+numbers rather than measured Pi numbers. We flag full
+on-device benchmarking as remaining future work in
+Section VI-E.
+7) WHAT THE CROSS-DATASET RESULT ADDS
+The TON_IoT experiments show the framework addresses
+the four trustworthiness gaps on a single corpus. The
+IoT-23 and N-BaIoT experiments show the fusion design
+transfers without architecture changes and stays above every
+deep-learning baseline on the same partitions, while standard
+deep-learning OOD scores fail to transfer. Statistical tests
+reject the null at p < 0.001 in all 22 comparisons across the
+two corpora.
+VI. DISCUSSION
+A. CASE STUDY: AN UNKNOWN XSS FLOW
+We trace one unknown-class XSS flow through the pipeline,
+picked as the median case among the 2,944 XSS rows the
+system rejects in the evaluation slice. The flow originates
+from a thermostat and carries a payload crafted to inject a
+script tag into a downstream web dashboard. The open-set
+VOLUME 14, 2026 150999
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+backbone softmax spreads across the six known classes as
+{0.26, 0.24, 0.21, 0.21, 0.08, 0.00}, with backdoor at the top.
+A raw max-probability rule accepts the flow as backdoor at
+confidence 0.26. The entropy of that distribution is 1.55 nats
+against a six-class maximum of 1.79, so the classifier signals
+uncertainty without telling the operator why.
+The per-device geometry stage resolves the ambiguity.
+The flow’s minimum Mahalanobis distance over the seven
+device Gaussians is 91.1, against a median of 93.5 across the
+known test rows. Range normalisation under (IV-C4) maps
+that to Cmaha = 0.38. The convex fusion combines it with
+the max-probability, energy, KNN, raw-Mahalanobis, class-
+Mahalanobis and ViM signals under the weights of Table 7,
+and the pointwise anchor of (11) returns sacc = 0.40, below
+the operating cut τopen = 0.588. The decision rule routes
+the flow to REJECT. The traced flow illustrates the direction
+we record in Section IV-C4: it sits inside the radius that
+known traffic occupies, at 91.1 against a known median of
+93.5, and the reject layer fires on that proximity, not on an
+outlier radius. A raw-probability rule at the backdoor decision
+threshold τbackdoor = 0.120 of Section V-B would have
+labelled the same flow as backdoor and forwarded it to the
+network response layer. The fusion rule sends it to human
+review instead.
+B. COMPUTATIONAL COMPLEXITY
+We report both training and inference complexity in Big-O
+terms and match each term to the measured latency in
+Section VI-C. Let N denote the training-set size, d the raw
+feature dimension, d′ the SVD dimension, T the number of
+trees, L the maximum leaves per tree, K the number of known
+classes, and M the number of device types.
+Training complexity. LightGBM growth is O(T ·d ·N log L)
+per booster; the three-booster stack multiplies this by three.
+Truncated SVD on the leaf-indicator matrix is O(N · dleaf · d′)
+under randomised projection (dleaf ≈ 16,000 columns). Per-
+device Gaussian fitting is O(Kd ·d′2·N/Kd) = O(Nd′2) across
+the seven device partitions. The fusion LR fit is O(P2 · ds) for
+P ≤ 45,000 tuning rows and ds = 7 signals, dominated by
+the boosters. On our 176,037-row TON_IoT train partition,
+the full stack fits in approximately 13 minutes on a single
+CPU (Table 21).
+Inference complexity per flow. LightGBM prediction is
+O(T log L) per booster. Leaf-SVD projection is O(T +
+d′2) once the sparse leaf vector is materialised. Per-device
+Mahalanobis is O(M · d′2) across M = 7 Gaussians at
+d′ = 150, giving roughly 1.6 × 105 multiply-adds; class-
+Mahalanobis is O(K · d′2); ViM residual is O(D · d′) for
+PCA subspace D = 50; KNN is O(k · d′) under a pre-
+built index. The fusion LR is O(ds) = O(7). The dominant
+inference term is the per-device Mahalanobis O(Md′2), which
+matches the measured 53.3 µs per sample in Table 21. Cross-
+dataset latency (3.30 ms on IoT-23, 5.58 ms on N-BaIoT)
+reflects single-row booster overhead rather than a change in
+this asymptotic order.
+C. DEPLOYMENT
+We account for the per-sample work the detector performs at
+inference. Table 21 reports the measured memory footprint,
+per-stage training time, per-sample latency, and throughput
+on TON_IoT.
+Table 21 reports model size, per-stage training time, per-
+sample latency, and throughput.
+The framework runs at 53.3 µs per sample (under the 1 ms
+real-time threshold on TON_IoT) and the deployable bundle
+weighs 46.5 MB. A Raspberry Pi 4 with 4 GB RAM processes
+500–1,000 samples per second in our on-device timing on
+TON_IoT. An eight-core edge server reaches 18,775 samples
+per second. The 46.5 MB bundle exceeds typical MCU
+SRAM by orders of magnitude. The deployment numbers
+above are an edge-server CPU proxy, not an on-device
+MCU benchmark. Cross-dataset latency is higher for IoT-23
+(3.30 ms) and N-BaIoT (5.58 ms) under single-row inference;
+Section V-K6 explains the gap.
+Online updates. A deployment can refresh the per-device
+Gaussians on confirmed-clean flows through periodic retrain-
+ing. The Gaussian refit costs O(Nd′2) per device and
+completes in under a second on the training slice sizes
+reported in Table 21. Booster retraining is heavier (roughly
+13 minutes for the full stack) and belongs on a slower
+cadence. The exact refresh interval is deployment-dependent
+and out of scope; the pipeline decouples the booster ensemble
+from the per-device Gaussians at the file-system level so that
+either can be refit independently.
+Concept drift. The min-over-all-devices Mahalanobis dis-
+tance can itself serve as a drift indicator: a persistent
+mean-shift on operator-labelled-benign flows may trigger a
+Gaussian refit before the next reject-threshold sweep. This
+aligns with the drift-aware confidence gate of [42] and is a
+natural instrumentation point for an operator dashboard.
+Memory constraints on real IoT gateways. The 46.5 MB
+deployable bundle fits typical edge-server hardware and
+mid-tier gateway boards (e.g., Raspberry Pi 4, Jetson
+Nano, x86-64 mini-PC). It exceeds the memory budget
+of MCU-class devices such as ESP32 or STM32-family
+microcontrollers by two to three orders of magnitude. On-
+device deployment on those devices would require booster
+pruning, quantisation, or a distillation step; we do not evaluate
+any of those routes here and treat MCU deployability as out of
+scope.
+D. REPRODUCIBILITY
+Determinism. Every stage uses random seed 42. LightGBM,
+XGBoost, CatBoost, scikit-learn, NumPy, PyTorch, and the
+random oversampler each accept an explicit seed and we
+set it in every call. Models are reproducible up to the
+seed but exact pickle hashes can vary across multi-threaded
+LightGBM and XGBoost runs because we did not set
+the deterministic=True / force_row_wise=True
+flags. Headline metrics agree to within 10−3 across re-runs
+on the same machine. The bootstrap and the unknown-set
+151000 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+TABLE 21. Deployment metrics. Pickle-serialised artefact sizes; CPU-only inference. Total deployable bundle is 46.5 MB. Throughput at 18,775 samples/s
+is well inside the 1-ms real-time threshold.
+tune/eval split are also seeded; the unknown-set partition is
+the same single 5,044 / 5,045 split across every run.
+Wall-clock and memory. On the reference machine (below),
+the closed-set stacked booster stack fits in approximately
+60 seconds, the open-set backbone plus SVD plus per-device
+Gaussians fits in approximately 45 seconds, and the
+seven-signal fusion fits in under one second. The five
+deep-learning baselines each take 3–90 seconds under a
+12-epoch budget. Peak resident-set size stays near 3.2 GB
+across the full run. The complete pipeline fits in 13 minutes
+wall-clock.
+Software environment. Table 22 pins the library versions
+used to produce the numbers in this paper. Re-running
+against newer versions reproduces closed-set F1 to within
+±0.0008 and open-set AUROC to within ±0.0010; bit-
+identical model files require the pinned versions.
+TABLE 22. Software environment used to produce the reported numbers.
+Hardware independence. We trained the reported results
+on a Windows 11 laptop with eight physical x86-64 cores
+and 16 GB RAM. The pipeline uses only platform-agnostic
+Python libraries; we expect the classification metrics to
+replicate on a Linux/x86-64 host given pinned library
+versions, with cross-platform timing variation on the order
+of 20%. The SVD step is the only stage whose runtime is
+sensitive to RAM (peak working-set size about 500 MB).
+Dataset access. The TON_IoT CSV files are distributed by
+UNSW Canberra Cyber at the project URL referenced in [1].
+IoT-23 is distributed by Stratosphere Lab [46]. N-BaIoT
+is distributed by Meidan et al. [47]. Our merge script
+concatenates per-device CSVs row-wise and stamps each row
+with the source file name as the device identifier.
+Code organisation. The pipeline lives in a single Jupyter
+notebook (85 merged cells). The closed-set and open-set
+tracks are decoupled at the file system level, which lets a
+deployment refit the per-device Gaussians on local traffic
+without retraining the boosters.
+Artefacts. We will release the notebook, the trained boosted
+ensemble (21.44 MB), the SVD projection (9.7 MB), the
+per-device Gaussians (0.6 MB), the seven fusion weights,
+and the prediction and OOD-score CSV caches used to build
+every cross-dataset table in this paper.
+E. LIMITATIONS AND FUTURE WORK
+Closed-set residual error. Macro F1 reaches 0.8673 on
+TON_IoT; macro recall sits at 0.8549. Per-class F1 ranges
+from 0.7014 (ransomware) to 0.9589 (normal). Ransomware
+is the bottleneck: precision 0.8573, recall 0.5935. Contrastive
+pre-training on leaf embeddings to separate class-conditional
+distributions and class-conditional feature synthesis are two
+directions that slot into the feature-engineering stage and
+leave the open-set fusion untouched.
+VOLUME 14, 2026 151001
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+The closed-set path depends on burst dynamics.
+Section V-I shows closed-set F1 drops 0.54 when temporal
+features are removed. We characterise the closed-set system
+as a behavioural burst-aware IDS, not a leakage-free flow
+IDS. A deployment that needs a strictly leakage-free classifier
+should use the open-set fusion as its primary trustworthiness
+signal and treat the closed-set label as a confidence-weighted
+hint.
+The primary protocol uses labelled unknown data. We tune
+the seven fusion weights and the reject threshold on 5,044
+labelled rows drawn from the two held-out families, so the
+headline AUROC of 0.961 measures labelled-OOD detection,
+not zero-shot open-set recognition. Section V-C1 reports the
+zero-shot numbers (0.972 and 0.952) that a reader should use
+when comparing against methods that tune on knowns alone.
+An operator who cannot label any novel traffic in advance
+should read the rotation figures as the operating estimate.
+Removing the labelled tuning slice altogether, for instance by
+setting the weights from a validation-only proxy for novelty,
+remains open.
+Unseen device families are not handled. The unseen-device
+leave-one-out scenario on TON_IoT returns AUROC near
+chance (0.504). The framework assumes that unknown traffic
+remains geometrically proximate to at least one known device
+manifold. A deployment that brings a new device family
+online needs to refit the per-device Gaussians on local traffic
+before relying on the geometric reject layer.
+Adversarial robustness. The per-device density approach
+assumes unknown attacks lie outside every known device’s
+Gaussian cluster. A sophisticated adversary could construct
+traffic whose leaf embedding falls inside a known device’s
+cluster; the detector would then confidently misclassify. Two
+defences are worth evaluating. Random leaf-tree resampling
+at inference time shifts the embedding geometry between
+requests. A combined rejection rule fuses the Mahalanobis
+distance with a per-device traffic-rate prior, so unusual
+cadence triggers review even when the embedding looks
+benign.
+Cross-dataset replication after retraining: partially
+addressed. Per-device Gaussians on IoT-23 partition on the
+Zeek capture rather than the device type, and on N-BaIoT
+they partition on the device-family-attack cell, because
+those corpora do not expose a TON_IoT-style per-device
+label. The Mahalanobis-in-leaf-embedding construction
+transfers across the three corpora without architecture
+changes. We have not evaluated CIC-IoT or BoT-IoT, where
+device-type annotations are sparse, or semantic unknowns
+beyond the held-out attack families per corpus. We treat
+the cross-dataset numbers as evidence of replication under
+retraining rather than as a strict train-on-one-corpus/test-on-
+another transfer claim.
+Graph-neural-network baselines. Recent GNN-based
+IDS methods (industrial-IoT graph anomaly detectors [48]
+and lightweight node-edge convolutional variants such
+as NE-GConv [49]) report competitive numbers on
+graph-structured NIDS corpora. TON_IoT, IoT-23, and
+N-BaIoT do not natively expose the graph adjacency structure
+those methods consume; adapting them would require
+synthesising a flow-graph from raw pcap. We treat GNN
+comparisons as a limitation and a natural direction for
+follow-up work rather than as a direct baseline in this paper.
+Edge deployment beyond CPU benchmarking.
+Section VI-C reports 53.3 µs per sample on commodity x86-
+64 CPU and 500–1,000 samples per second on a Raspberry
+Pi 4 for TON_IoT. The IoT-23 and N-BaIoT per-sample
+latency numbers (3.30 ms, 5.58 ms) come from single-row
+CPU inference and stand in as an edge-deployment proxy.
+We have not benchmarked an ARM Cortex-A55 mid-tier
+gateway, a Jetson Nano, or any real-time RTOS scheduler.
+The 46.5 MB bundle exceeds typical MCU SRAM by
+orders of magnitude; we explicitly do not claim MCU
+deployability. Full on-device evaluation across IoT-23 and
+N-BaIoT remains future work.
+Device-count granularity. The pipeline fits one Gaussian
+per device type rather than one per physical device instance.
+A deployment with many physical instances of the same
+type (a warehouse of 500 identical sensors) chooses between
+sharing one Gaussian, fitting per-instance Gaussians with a
+hierarchical prior, or clustering instances into latent groups
+before fitting.
+Federated extension. The framework decouples the booster
+ensemble (shared global model) from the per-device Gaus-
+sians (locally fitted statistics), which is the structure a fed-
+erated deployment needs. The federated FORT-IDS protocol
+of [38] is one route to wiring this end-to-end.
+Continual adaptation under concept drift. The detector
+assumes the joint device × attack distribution at deployment
+matches the training distribution. The drift-aware confidence
+gate of [42] provides a complementary signal that the
+framework can read alongside the Mahalanobis distance.
+A deployment that sees sustained rejections on operator-
+labelled-benign traffic should refit the per-device Gaussians
+on a sliding window.
+Encrypted-traffic settings. Some of the 35 raw TON_IoT
+features rely on packet-payload inspection that an encrypted
+channel does not permit. A deployment over encrypted traffic
+relies on flow-level side channels: packet-size sequences,
+inter-arrival times, TLS handshake records, and SNI fin-
+gerprints. The relative-time and rolling-window features
+the framework uses stay observable on encrypted traffic;
+the missing channel is the application-layer signal that
+drives the injection and password classes.
+VII. CONCLUSION
+DA-DCC-IDS is a pipeline whose central evidence is the
+decoupling of two failure modes. The closed-set classifier
+on TON_IoT drops 0.54 macro F1 when temporal and
+burst features are removed; the open-set geometric reject
+layer stays at AUROC 0.961 under the same removal. The
+geometric layer is the result we trust across corpora: AUROC
+0.961 on TON_IoT under a leak-free family-rotation-audited
+protocol (worst-case rotation 0.952, mean 0.962), 0.973 on
+151002 VOLUME 14, 2026
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+IoT-23, and 0.946 on N-BaIoT under capture-grouped splits,
+against five deep-learning baselines whose standard MSP,
+Energy, and reconstruction OOD scores drop or invert on at
+least one of the two cross-dataset corpora. Paired McNemar
+and paired-bootstrap tests place DA-DCC-IDS above every
+deep-learning baseline at p < 0.001 in all 22 paired
+comparisons under cross-dataset replication after retraining.
+The deployable bundle fits in 46.5 MB and processes
+18,775 samples per second at 53.3 µs mean CPU latency
+on TON_IoT, which we report as an edge-server proxy
+rather than an MCU benchmark. We acknowledge that the
+closed-set track is burst-aware and that the geometric scorer
+assumes test traffic stays proximate to at least one known
+device manifold. Future work covers federated training
+across gateways, continual adaptation under concept drift,
+adversarial robustness of the Mahalanobis stage, encrypted-
+traffic settings, and full on-device benchmarking beyond a
+commodity CPU.
+ACKNOWLEDGMENT
+The authors acknowledge Amrita Vishwa Vidyapeetham,
+India, for the support provided during the course of this work.
+ChatGPT-5.5 was used to assist in the creation of Figure 4.
+REFERENCES
+[1] N. Moustafa, ‘‘A new distributed architecture for evaluating AI-based
+security systems at the edge: Network TON_IoT datasets,’’ Sustain. Cities
+Soc., vol. 72, Sep. 2021, Art. no. 102994.
+[2] V. K. Pandey, D. Sahu, S. Prakash, R. S. Rathore, P. Dixit, and I. Hunko,
+‘‘A lightweight framework to secure IoT devices with limited resources in
+cloud environments,’’ Sci. Rep., vol. 15, no. 1, p. 26009, Jul. 2025.
+[3] A. Amouri, V. T. Alaparthy, and S. D. Morgera, ‘‘A machine learning based
+intrusion detection system for mobile Internet of Things,’’ Sensors, vol. 20,
+no. 2, p. 461, Jan. 2020.
+[4] K. Kandasamy, S. Srinivas, K. Achuthan, and V. P. Rangan, ‘‘IoT cyber
+risk: A holistic analysis of cyber risk assessment frameworks, risk vectors,
+and risk ranking process,’’ EURASIP J. Inf. Secur., vol. 2020, no. 1, p. 8,
+Dec. 2020.
+[5] P. Krishnan, K. Jain, K. Achuthan, and R. Buyya, ‘‘Software-defined
+security-by-contract for blockchain-enabled MUD-aware industrial
+IoT edge networks,’’ IEEE Trans. Ind. Informat., vol. 18, no. 10,
+pp. 7068–7076, Oct. 2022.
+[6] V. S. Mohan, S. Sankaran, P. Nanda, and K. Achuthan, ‘‘Enabling secure
+lightweight mobile narrowband Internet of Things (NB-IoT) applications
+using blockchain,’’ J. Netw. Comput. Appl., vol. 219, Oct. 2023,
+Art. no. 103723.
+[7] K. Jain, B. Titus, P. Krishnan, S. Sudevan, P. Prabu, and A. S. Alluhaidan,
+‘‘A lightweight multi-chaos-based image encryption scheme for IoT
+networks,’’ IEEE Access, vol. 12, pp. 62118–62148, 2024.
+[8] S. Chandran, S. R. Syam, S. Sankaran, T. Pandey, and K. Achuthan,
+‘‘From static to AI-driven detection: A comprehensive review of obfus-
+cated malware techniques,’’ IEEE Access, vol. 13, pp. 74335–74358,
+2025.
+[9] P. Sarasijanayanan, N. Nedungadi, and S. Sankaran, ‘‘On the convergence
+of Internet of Things and decentralized finance: Security challenges and
+future directions,’’ Sensors, vol. 26, no. 6, p. 1740, Mar. 2026.
+[10] M. A. Ambusaidi, X. He, P. Nanda, and Z. Tan, ‘‘Building an intrusion
+detection system using a filter-based feature selection algorithm,’’ IEEE
+Trans. Comput., vol. 65, no. 10, pp. 2986–2998, Oct. 2016.
+[11] Z. Chkirbene, A. Erbad, R. Hamila, A. Mohamed, M. Guizani, and
+M. Hamdi, ‘‘TIDCS: A dynamic intrusion detection and classification sys-
+tem based feature selection,’’ IEEE Access, vol. 8, pp. 95864–95877, 2020.
+[12] A. Anagha, C. Thomas, and N. Balakrishnan, ‘‘Optimized intrusion
+predictions through feature selection methods,’’ Comput. Secur., vol. 157,
+Jun. 2025, Art. no. 104541.
+[13] R. Yao, N. Wang, Z. Liu, P. Chen, D. Ma, and X. Sheng, ‘‘Intrusion
+detection system in the smart distribution network: A feature engineering
+based AE-LightGBM approach,’’ Energy Rep., vol. 7, pp. 353–361,
+Nov. 2021.
+[14] A. Ghourabi, ‘‘A security model based on LightGBM and transformer
+to protect healthcare systems from cyberattacks,’’ IEEE Access, vol. 10,
+pp. 48890–48903, 2022.
+[15] T.-T.-H. Le, Y. E. Oktian, and H. Kim, ‘‘XGBoost for imbalanced
+multiclass classification-based industrial Internet of Things intrusion
+detection systems,’’ Sustainability, vol. 14, no. 14, p. 8707, Jul. 2022.
+[16] Z. Chen, Z. Li, J. Huang, S. Liu, and H. Long, ‘‘An effective method
+for anomaly detection in industrial Internet of Things using XGBoost and
+LSTM,’’ Sci. Rep., vol. 14, no. 1, p. 23969, Oct. 2024.
+[17] T. Alsolami, B. Alsharif, and M. Ilyas, ‘‘Enhancing cybersecurity in
+healthcare: Evaluating ensemble learning models for intrusion detection
+in the Internet of Medical Things,’’ Sensors, vol. 24, no. 18, p. 5937,
+Sep. 2024.
+[18] U. Ahmed, Z. Jiangbin, A. Almogren, M. Sadiq, A. Ur Rehman,
+M. T. Sadiq, and J. Choi, ‘‘Hybrid bagging and boosting with SHAP based
+feature selection for enhanced predictive modeling in intrusion detection
+systems,’’ Sci. Rep., vol. 14, no. 1, p. 30532, Dec. 2024.
+[19] T. Lai, F. Farid, A. Bello, and F. Sabrina, ‘‘Ensemble learning based
+anomaly detection for IoT cybersecurity via Bayesian hyperparameters
+sensitivity analysis,’’ Cybersecurity, vol. 7, no. 1, p. 44, Jun. 2024.
+[20] Y. Wang, Q. Miao, E. W. M. Ma, K.-L. Tsui, and M. G. Pecht, ‘‘Online
+anomaly detection for hard disk drives based on Mahalanobis distance,’’
+IEEE Trans. Rel., vol. 62, no. 1, pp. 136–145, Mar. 2013.
+[21] J. Mei, M. Liu, Y.-F. Wang, and H. Gao, ‘‘Learning a Mahalanobis
+distance-based dynamic time warping measure for multivariate time series
+classification,’’ IEEE Trans. Cybern., vol. 46, no. 6, pp. 1363–1374,
+Jun. 2016.
+[22] J. Fang and C. Xie, ‘‘Unknown intrusion traffic detection method based on
+unsupervised learning and open-set recognition,’’ Sci. Rep., vol. 15, no. 1,
+p. 17001, May 2025.
+[23] C.-S. Shieh, F.-A. Ho, M.-F. Horng, T.-T. Nguyen, and P. Chakrabarti,
+‘‘Open-set recognition in unknown DDoS attacks detection with reciprocal
+points learning,’’ IEEE Access, vol. 12, pp. 56461–56476, 2024.
+[24] A. Loquercio, M. Segu, and D. Scaramuzza, ‘‘A general framework for
+uncertainty estimation in deep learning,’’ IEEE Robot. Autom. Lett., vol. 5,
+no. 2, pp. 3153–3160, Apr. 2020.
+[25] J. Mena, O. Pujol, and J. Vitrià, ‘‘A survey on uncertainty estimation in
+deep learning classification systems from a Bayesian perspective,’’ ACM
+Comput. Surv., vol. 54, no. 9, pp. 1–35, Dec. 2022.
+[26] J. Talpini, F. Sartori, and M. Savi, ‘‘Enhancing trustworthiness in ML-
+based network intrusion detection with uncertainty quantification,’’ J.
+Reliable Intell. Environments, vol. 10, no. 4, pp. 501–520, Dec. 2024.
+[27] J. Dong, Z. Jiang, D. Pan, Z. Chen, Q. Guan, H. Zhang, G. Gui, and W. Gui,
+‘‘A survey on confidence calibration of deep learning-based classification
+models under class imbalance data,’’ IEEE Trans. Neural Netw. Learn.
+Syst., vol. 36, no. 9, pp. 15664–15684, Sep. 2025.
+[28] M. Cearns, T. Hahn, S. Clark, and B. T. Baune, ‘‘Machine learning
+probability calibration for high-risk clinical decision-making,’’ Austral.
+New Zealand J. Psychiatry, vol. 54, no. 2, pp. 123–126, Feb. 2020.
+[29] B. Pal, M. S. Islam, and A. W.-C. Liew, ‘‘Calibrated uncertainty estimation
+for trustworthy deep IoT attack detection,’’ IEEE Trans. Dependable
+Secure Comput., vol. 22, no. 6, pp. 7571–7584, Nov. 2025.
+[30] J. Kivimäki, J. Białek, W. Kuberski, and J. K. Nurminen, ‘‘Perfor-
+mance estimation in binary classification using calibrated confidence,’’
+Mach. Learn., vol. 115, no. 3, p. 67, Mar. 2026.
+[31] F. Cabitza, ‘‘Calibration-informed metrics for instance-level predictive
+reliability in medical AI,’’ Artif. Intell. Med., vol. 174, Apr. 2026,
+Art. no. 103366.
+[32] M. Bukowski, J. Kurek, I. Antoniuk, and A. Jegorowa, ‘‘Decision
+confidence assessment in multi-class classification,’’ Sensors, vol. 21,
+no. 11, p. 3834, Jun. 2021.
+[33] J. Li, M. S. Othman, H. Chen, and L. M. Yusuf, ‘‘Optimizing IoT intrusion
+detection system: Feature selection versus feature extraction in machine
+learning,’’ J. Big Data, vol. 11, no. 1, p. 36, Feb. 2024.
+[34] D. Upadhyay, J. Manero, M. Zaman, and S. Sampalli, ‘‘Gradient boosting
+feature selection with machine learning classifiers for intrusion detection
+on power grids,’’ IEEE Trans. Netw. Service Manage., vol. 18, no. 1,
+pp. 1104–1116, Mar. 2021.
+[35] M. Alqahtani, A. Gumaei, H. Mathkour, and M. M. B. Ismail, ‘‘A genetic-
+based extreme gradient boosting model for detecting intrusions in wireless
+sensor networks,’’ Sensors, vol. 19, no. 20, p. 4383, Oct. 2019.
+VOLUME 14, 2026 151003
+
+G. Dinesh et al.: DA-DCC-IDS: Trustworthy Open-Set IoT Intrusion Detection
+[36] A. R. Gad, A. A. Nashat, and T. M. Barkat, ‘‘Intrusion detection system
+using machine learning for vehicular ad hoc networks based on ToN-IoT
+dataset,’’ IEEE Access, vol. 9, pp. 142206–142217, 2021.
+[37] G. Nagarajan, M. Margala, S. Shankar S, P. Chakrabarti, and R. Minu, ‘‘A
+trust-centric approach to intrusion detection in edge networks for medical
+Internet of Thing ecosystems,’’ Comput. Electr. Eng., vol. 115, Apr. 2024,
+Art. no. 109129.
+[38] A. Al Mazroa, ‘‘FORT-IDS: A federated, optimized, robust and trustworthy
+intrusion detection system for IIoT security,’’ Sci. Rep., vol. 16, no. 1483,
+pp. 1–27, Dec. 2025.
+[39] D. R. Natarajan, S. Narla, S. S. Kethu, S. Peddi, D. T. Valivarthi,
+and N. Purandhar, ‘‘Device-aware phishing attack detection in cloud
+environments using an enhanced DBS-BiLSTM model,’’ Cluster Comput.,
+vol. 28, no. 12, p. 761, Nov. 2025.
+[40] C. Lan, Q. Luo, T. Yu, M. Liang, and Z. Pan, ‘‘Confidence-based,
+collaborative, distributed continual learning framework for non-intrusive
+load monitoring in smart grids,’’ Sensors, vol. 25, no. 12, p. 3667,
+Jun. 2025.
+[41] K. Kiruthika, M. Karpagam, T. H. Sardar, and S. M. Hassan, ‘‘Epistemic
+uncertain computing for intrusion detection with explainability & multi-
+criteria optimization using AA-NLS and GRUSO-GRU,’’ Sci. Rep., vol. 16,
+no. 14050, pp. 1–21, Mar. 2026.
+[42] G. Sakthivel and A. K. Kumarasamy, ‘‘A drift-aware RS2FS pipeline
+with confidence gating for IDS,’’ Sci. Rep., vol. 16, no. 4029, pp. 1–19,
+Jan. 2026.
+[43] J. Santiago-Paz, D. Torres-Roman, A. Figueroa-Ypiña, and J. Argaez-
+Xool, ‘‘Using generalized entropies and OC-SVM with Mahalanobis
+kernel for detection and classification of anomalies in network traffic,’’
+Entropy, vol. 17, no. 9, pp. 6239–6257, Sep. 2015.
+[44] Y. Jeong and D. Rothenhäusler, ‘‘Calibrated inference: Statistical inference
+that accounts for both sampling uncertainty and distributional uncertainty,’’
+J. Mach. Learn. Res., vol. 26, no. 196, pp. 1–48, 2025.
+[45] Z. Li, W. Fang, C. Zhu, Z. Gao, and W. Zhang, ‘‘AI-enabled trust in
+distributed networks,’’ IEEE Access, vol. 11, pp. 88116–88134, 2023.
+[46] S. Garcia, A. Parmisano, and M. J. Erquiaga, ‘‘IoT-23: A labeled dataset
+with malicious and benign IoT network traffic,’’ Stratosphere Lab., Prague,
+Czech Republic, Tech. Rep., 2020, doi: 10.5281/zenodo.4743746.
+[47] Y. Meidan, M. Bohadana, Y. Mathov, Y. Mirsky, A. Shabtai, D.
+Breitenbacher, and Y. Elovici, ‘‘N-BaIoT—Network-based detection of
+IoT botnet attacks using deep autoencoders,’’ IEEE Pervasive Comput.,
+vol. 17, no. 3, pp. 12–22, Jul. 2018.
+[48] Y. Wu, H.-N. Dai, and H. Tang, ‘‘Graph neural networks for anomaly
+detection in industrial Internet of Things,’’ IEEE Internet Things J., vol. 9,
+no. 12, pp. 9214–9231, Jun. 2022.
+[49] T. Altaf, X. Wang, W. Ni, G. Yu, R. P. Liu, and R. Braun, ‘‘Ne-
+gconv: A lightweight node-edge graph convolutional network for intrusion
+detection,’’ Comput. Secur., vol. 137, May 2024, Art. no. 103656.
+[50] C.-H. Lin, C.-S. Lin, P.-Y. Chou, and C.-C. Hsu, ‘‘An efficient data
+augmentation network for out-of-distribution image detection,’’ IEEE
+Access, vol. 9, pp. 35313–35323, 2021.
+[51] K. Lee, K. Lee, H. Lee, and J. Shin, ‘‘A simple unified framework for
+detecting out-of-distribution samples and adversarial attacks,’’ in Proc.
+Adv. Neural Inf. Process. Syst. (NeurIPS), 2018, pp. 7167–7177.
+[52] A. Bendale and T. E. Boult, ‘‘Towards open set deep networks,’’ in
+Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR), Jun. 2016,
+pp. 1563–1572.
+GAYATHRI DINESH received the integrated Mas-
+ter of Computer Applications (MCA) degree, with
+a strong academic foundation in computer science
+and cybersecurity. She is currently pursuing the
+M.Tech. degree in cyber security with Amrita
+Vishwa Vidyapeetham. She has completed several
+academic and practical projects in the domains
+of cybersecurity, secure application development,
+systems analysis, and gaining hands-on experience
+in addressing real-world security challenges. Her
+academic and research interests focus on vulnerability assessment and
+penetration testing (VAPT), malware analysis, and artificial intelligence
+in cybersecurity. Her broader interests include anomaly detection, threat
+intelligence, and digital forensics, with a focus on developing adaptive and
+intelligent security solutions.
+VYSAKH KANI KOLIL received the Ph.D. degree
+in chemistry focused on educational psychology.
+He is currently an Assistant Professor with the
+Center for Cybersecurity Systems and Networks,
+Amrita Vishwa Vidyapeetham, Amritapuri Cam-
+pus. His postdoctoral research with the Center,
+focused on the convergence of education, psychol-
+ogy, sustainability, and cybersecurity. He has more
+than 14 years of experience in interdisciplinary
+research, teaching, and digital pedagogy, partic-
+ularly in the domains of cyberpsychology, self-efficacy, and behavioral
+intention in technology-enhanced learning environments. He was a Subject
+Matter Expert and Nodal Centre Coordinator for the development and
+dissemination of Amrita Virtual Labs. He has published extensively in
+reputed international peer-reviewed journals across the fields of education,
+technology, cybersecurity, and interdisciplinary research. He was a recipient
+of the Amrita Innovation and Research Award (AIRA), in 2024 and
+2025, respectively. He has represented Amrita in global academic forums,
+including the Commonwealth of Learning’s (COL) East Africa workshop.
+DEVI RAJEEV received the Ph.D. degree in
+computer science with a specialization in artificial
+intelligence. She is currently an Assistant Pro-
+fessor with the Center for Cybersecurity Systems
+and Networks, Amrita Vishwa Vidyapeetham,
+Amritapuri Campus. She has more than nine
+years of teaching and research experience. Her
+work focuses on developing secure, transparent,
+and human-centric AI solutions for real-world
+applications. She has published research with
+IEEE, Springer, and Elsevier venues, and actively contributes as a reviewer
+and a research mentor. Her research interests include agentic AI, large
+language models, trustworthy and explainable AI, machine learning, deep
+learning, cybersecurity, and AI-driven healthcare.
+KRISHNASHREE ACHUTHAN is currently a
+Distinguished Academic, a Researcher, and the
+Dean of Post Graduate Programs, Amrita Vishwa
+Vidyapeetham; and the CEO of the Amrita Tech-
+nology Business Incubator. Renowned for her
+extensive contributions to the fields of technology,
+innovation, entrepreneurship, and social reforms.
+With more than 150 publications and 34 patents to
+her credit, her work is characterized by a unique
+blend of technical expertise and an understanding
+of the societal implications of technology. Her efforts have advanced
+academic knowledge while creating a tangible impact on policy-making
+and the broader discourse on technology and social issues. She has served
+as one of the key coordinators for the National Mission on Internet
+and Communication Technologies (NMEICT), Government of India, for
+over a decade. Having pioneered educational interventions, such as the
+development of Virtual laboratories at Amrita Vishwa Vidyapeetham in
+various STEM disciplines, the work has served several million youth from
+more than 95 countries online in their educational endeavors. She has
+continued to develop innovative techno-solutions for various technology-
+challenged MSMEs and to support entrepreneurs. She has pioneered
+gender-based studies in the computing sciences, and her center supports
+efforts, such as Shakticon, a cybersecurity training program exclusively for
+young women. In 2024, she was named in the Stanford University/Elsevier
+list of the workd’s top 2% scientists, an impact ranking that identifies scholars
+who are top-cited in their respective fields.
+151004 VOLUME 14, 2026

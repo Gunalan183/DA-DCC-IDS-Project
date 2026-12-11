@@ -1,0 +1,50 @@
+{
+  "dataset_summary": {
+    "total_samples": 211043,
+    "total_features": 45,
+    "numeric_features": 18,
+    "categorical_features": 27,
+    "missing_values_total": 0,
+    "duplicate_rows": 20569,
+    "memory_usage_mb": 85.57120704650879
+  },
+  "class_distribution": {
+    "normal": 50000,
+    "backdoor": 20000,
+    "injection": 20000,
+    "password": 20000,
+    "ddos": 20000,
+    "ransomware": 20000,
+    "dos": 20000,
+    "xss": 20000,
+    "scanning": 20000,
+    "mitm": 1043
+  },
+  "known_classes": {
+    "count": 170000,
+    "percentage": "80.55%",
+    "classes": [
+      "normal",
+      "backdoor",
+      "injection",
+      "password",
+      "ddos",
+      "ransomware",
+      "dos"
+    ]
+  },
+  "unknown_classes": {
+    "count": 41043,
+    "percentage": "19.45%",
+    "classes": [
+      "xss",
+      "scanning",
+      "mitm"
+    ]
+  },
+  "feature_info": {
+    "total_features": 40,
+    "numeric_features": 16,
+    "categorical_features": 24
+  }
+}
