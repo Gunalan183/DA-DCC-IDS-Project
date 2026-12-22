@@ -171,7 +171,7 @@ export default function History() {
         )}
         {loading && data && (
           <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
-            <span className="h-3 w-3 animate-spin rounded-full border border-slate-600 border-t-cyan-400" />
+            <span className="h-3 w-3 animate-spin rounded-full border border-slate-600 border-t-violet-400" />
             Refreshing…
           </div>
         )}

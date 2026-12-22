@@ -31,7 +31,7 @@ export default function About() {
       <Card title="Methodology">
         <div className="space-y-3 text-sm text-slate-300">
           <div>
-            <div className="font-semibold text-cyan-300">1. Closed-set classifier</div>
+            <div className="font-semibold text-violet-300">1. Closed-set classifier</div>
             <p className="text-slate-400">
               LightGBM multiclass classifier trained on 7 known classes
               (normal, backdoor, injection, password, ddos, ransomware, dos)
@@ -39,7 +39,7 @@ export default function About() {
             </p>
           </div>
           <div>
-            <div className="font-semibold text-cyan-300">2. Open-set detection (3 signals)</div>
+            <div className="font-semibold text-violet-300">2. Open-set detection (3 signals)</div>
             <p className="text-slate-400">
               A combined OOD score from Maximum Softmax Probability, per-class
               Mahalanobis distance, and KNN distance — achieving AUROC 0.962
@@ -47,7 +47,7 @@ export default function About() {
             </p>
           </div>
           <div>
-            <div className="font-semibold text-cyan-300">3. Three-way decision</div>
+            <div className="font-semibold text-violet-300">3. Three-way decision</div>
             <p className="text-slate-400">
               OOD score gates REJECT; classification confidence gates ABSTAIN;
               everything else is LABELed with an explanation.

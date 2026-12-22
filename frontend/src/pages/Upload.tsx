@@ -62,7 +62,7 @@ export default function Upload() {
     <div className="mx-auto max-w-3xl space-y-6">
       {/* Header */}
       <div>
-        <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-widest text-cyan-400/80">
+        <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-widest text-violet-400/80">
           <FileUp className="h-3.5 w-3.5" /> Batch inference
         </div>
         <h1 className="mt-1 text-2xl font-bold tracking-tight">Upload Dataset</h1>
@@ -88,15 +88,15 @@ export default function Upload() {
           onClick={() => !loading && fileRef.current?.click()}
           className={`flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-14 transition-all ${
             dragging
-              ? 'border-cyan-400 bg-cyan-500/10'
+              ? 'border-violet-400 bg-violet-500/10'
               : file
-                ? 'border-cyan-500/40 bg-cyan-500/5'
-                : 'border-slate-700 bg-slate-950/40 hover:border-cyan-500/40 hover:bg-cyan-500/5'
+                ? 'border-violet-500/40 bg-violet-500/5'
+                : 'border-slate-700 bg-slate-950/30 backdrop-blur-md hover:border-violet-500/40 hover:bg-violet-500/5'
           }`}
         >
           {file ? (
             <>
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-cyan-500/15 text-cyan-300">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-300">
                 <FileSpreadsheet className="h-7 w-7" />
               </div>
               <div className="text-center">
@@ -152,8 +152,8 @@ export default function Upload() {
                   done
                     ? 'border-emerald-500/30 bg-emerald-500/5'
                     : active
-                      ? 'border-cyan-500/40 bg-cyan-500/5'
-                      : 'border-slate-800 bg-slate-950/40'
+                      ? 'border-violet-500/40 bg-violet-500/5'
+                      : 'border-slate-800 bg-slate-950/30 backdrop-blur-md'
                 }`}
               >
                 <div
@@ -161,7 +161,7 @@ export default function Upload() {
                     done
                       ? 'bg-emerald-500/15 text-emerald-300'
                       : active
-                        ? 'bg-cyan-500/15 text-cyan-300'
+                        ? 'bg-violet-500/15 text-violet-300'
                         : 'bg-slate-800 text-slate-500'
                   }`}
                 >
@@ -195,7 +195,7 @@ export default function Upload() {
       <button
         onClick={handleRun}
         disabled={!file || loading}
-        className="group flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 py-3.5 font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 transition-all hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+        className="group flex w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 py-3.5 font-semibold text-slate-950 shadow-lg shadow-violet-500/20 transition-all hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
       >
         {loading ? (
           <>
@@ -220,7 +220,7 @@ export default function Upload() {
               ['ABSTAIN', String(result.decision_counts.ABSTAIN ?? 0)],
               ['REJECT', String(result.decision_counts.REJECT ?? 0)],
             ].map(([k, v]) => (
-              <div key={k} className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+              <div key={k} className="rounded-xl border border-slate-800 bg-slate-950/30 p-4 backdrop-blur-md">
                 <div className="text-[10px] uppercase tracking-widest text-slate-500">{k}</div>
                 <div className="mt-1 text-xl font-bold tabular-nums">{v}</div>
               </div>

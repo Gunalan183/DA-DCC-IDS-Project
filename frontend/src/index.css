@@ -1,24 +1,41 @@
 @import "tailwindcss";
 
+@theme {
+  --color-ink: #03091f;
+  --color-navy: #050b26;
+  --color-panel: #0b1535;
+  --color-panel-2: #101b3b;
+  --color-line: rgba(105, 125, 255, 0.25);
+  --color-accent: #963eff;
+  --color-electric: #168bff;
+  --color-cyan-neon: #22d3ee;
+  --color-mint: #10d9a0;
+  --color-amber-neon: #ffb000;
+  --color-pink-neon: #ff416c;
+  --color-fog: #94a3c3;
+  --color-mist: #f4f7ff;
+}
+
 body {
-  @apply bg-slate-950 text-slate-100 antialiased;
+  @apply bg-ink text-mist antialiased;
+  overflow-x: clip;
 }
 
 ::selection {
-  @apply bg-cyan-500/30 text-cyan-100;
+  @apply bg-accent/30 text-mist;
 }
 
 /* Slim dark scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #334155 transparent;
+  scrollbar-color: #1e2a52 transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  @apply rounded-full bg-slate-700;
+  @apply rounded-full bg-panel-2;
 }
 *::-webkit-scrollbar-track {
   background: transparent;
@@ -59,4 +76,65 @@ body {
 }
 .top-progress {
   animation: top-progress 0.7s ease-in-out both;
+}
+
+/* Ambient gradient blobs — slow drift */
+@keyframes blob-float {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  33% {
+    transform: translate(40px, -50px) scale(1.12);
+  }
+  66% {
+    transform: translate(-30px, 35px) scale(0.94);
+  }
+}
+.blob {
+  animation: blob-float 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Flowing light waves */
+@keyframes wave-drift {
+  0% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+.wave {
+  animation: wave-drift 14s linear infinite;
+}
+
+/* Soft pulsing glow for live indicators */
+@keyframes glow-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.glow-pulse {
+  animation: glow-pulse 2.4s ease-in-out infinite;
+}
+
+/* Dotted world-map texture */
+.dot-grid {
+  background-image: radial-gradient(rgba(105, 125, 255, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blob,
+  .wave,
+  .glow-pulse,
+  .page-enter,
+  .top-progress {
+    animation: none !important;
+  }
 }

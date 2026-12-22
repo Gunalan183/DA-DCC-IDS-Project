@@ -51,13 +51,13 @@ function MetricTile({
   tone?: 'cyan' | 'green' | 'red' | 'violet'
 }) {
   const ring = {
-    cyan: 'border-cyan-500/30',
+    cyan: 'border-violet-500/30',
     green: 'border-emerald-500/30',
     red: 'border-rose-500/30',
     violet: 'border-violet-500/30',
   }[tone]
   const text = {
-    cyan: 'text-cyan-300',
+    cyan: 'text-violet-300',
     green: 'text-emerald-300',
     red: 'text-rose-300',
     violet: 'text-violet-300',
@@ -80,7 +80,7 @@ function SpecItem({ icon: Icon, label, value }: {
 }) {
   return (
     <div className="flex items-start gap-3 rounded-xl border border-slate-800/70 bg-slate-950/40 p-3">
-      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400/80" />
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-violet-400/80" />
       <div className="min-w-0">
         <div className="text-[10px] uppercase tracking-widest text-slate-500">{label}</div>
         <div className="mt-0.5 break-words text-xs font-medium text-slate-200">{value}</div>

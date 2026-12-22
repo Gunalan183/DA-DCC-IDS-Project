@@ -6,7 +6,7 @@ Uses the stdlib sqlite3 module - no external ORM required.
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, List, Optional
 
@@ -237,8 +237,14 @@ def list_predictions(
         where.append("timestamp >= ?")
         params.append(date_from)
     if date_to:
-        where.append("timestamp <= ?")
-        params.append(date_to)
+        # timestamps are full ISO datetimes — compare against the start of
+        # the next day so the entire "to" date is included
+        try:
+            end = datetime.fromisoformat(date_to).date() + timedelta(days=1)
+            where.append("timestamp < ?")
+            params.append(end.isoformat())
+        except ValueError:
+            pass
 
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 

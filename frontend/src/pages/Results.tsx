@@ -38,11 +38,11 @@ export default function Results() {
         <Card>
           <p className="text-slate-400">
             No batch results in this session.{' '}
-            <button className="text-cyan-400 underline" onClick={() => navigate('/upload')}>
+            <button className="text-violet-400 underline" onClick={() => navigate('/upload')}>
               Upload a dataset
             </button>{' '}
             to run predictions, or browse the{' '}
-            <button className="text-cyan-400 underline" onClick={() => navigate('/history')}>
+            <button className="text-violet-400 underline" onClick={() => navigate('/history')}>
               prediction history
             </button>
             .
@@ -67,7 +67,7 @@ export default function Results() {
         </div>
         <button
           onClick={downloadCsv}
-          className="flex items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-cyan-500/50 hover:text-cyan-300"
+          className="flex items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-violet-500/50 hover:text-violet-300"
         >
           <Download className="h-4 w-4" /> Download CSV
         </button>
