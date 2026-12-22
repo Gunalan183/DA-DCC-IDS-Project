@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { apiService } from '../services/api'
 import type { MetricsResponse, ModelInfo } from '../types'
-import { Card } from '../components/ui'
+import { Card, CardSkeleton, PageLoader } from '../components/ui'
 
 interface PerClass {
   precision: number
@@ -173,7 +173,16 @@ export default function ModelEvaluation() {
       </div>
     )
   if (!info || !metrics || !cls || !ood || !dec)
-    return <div className="text-slate-400">Loading model evaluation…</div>
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <CardSkeleton key={i} lines={3} />
+          ))}
+        </div>
+        <PageLoader label="Loading model evaluation…" />
+      </div>
+    )
 
   return (
     <div className="space-y-6">

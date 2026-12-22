@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { apiService } from '../services/api'
 import type { HistoryResponse, PredictionRecord } from '../types'
-import { Card, DecisionBadge } from '../components/ui'
+import { Card, DecisionBadge, PageLoader } from '../components/ui'
 
 const DECISIONS = ['', 'LABEL', 'ABSTAIN', 'REJECT']
 const ATTACKS = [
@@ -101,6 +101,10 @@ export default function History() {
 
       {/* Table */}
       <Card>
+        {loading && !data ? (
+          <PageLoader label="Loading prediction history…" />
+        ) : (
+        <>
         <div className="max-h-[32rem] overflow-auto">
           <table className="w-full text-left text-sm">
             <thead className="sticky top-0 bg-slate-900">
@@ -161,6 +165,14 @@ export default function History() {
             >
               Next <ChevronRight className="h-4 w-4" />
             </button>
+          </div>
+        )}
+        </>
+        )}
+        {loading && data && (
+          <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
+            <span className="h-3 w-3 animate-spin rounded-full border border-slate-600 border-t-cyan-400" />
+            Refreshing…
           </div>
         )}
       </Card>

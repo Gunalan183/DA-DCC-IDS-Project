@@ -33,7 +33,7 @@ import type {
   ModelInfo,
   TimelineItem,
 } from '../types'
-import { Card, DecisionBadge } from '../components/ui'
+import { Card, CardSkeleton, DecisionBadge, PageLoader, useCountUp } from '../components/ui'
 
 const DECISION_COLORS: Record<string, string> = {
   LABEL: '#34d399',
@@ -69,6 +69,7 @@ function KpiCard({
     rose: { text: 'text-rose-300', bar: 'bg-rose-400', ring: 'border-rose-500/30' },
     cyan: { text: 'text-cyan-300', bar: 'bg-cyan-400', ring: 'border-cyan-500/30' },
   }[tone]
+  const display = useCountUp(value)
   return (
     <div className={`rounded-2xl border ${tones.ring} bg-slate-900/70 p-5 backdrop-blur`}>
       <div className="flex items-center justify-between">
@@ -77,7 +78,7 @@ function KpiCard({
         </span>
         <Icon className={`h-4 w-4 ${tones.text}`} />
       </div>
-      <div className="mt-3 text-3xl font-bold tabular-nums">{value.toLocaleString()}</div>
+      <div className="mt-3 text-3xl font-bold tabular-nums">{display.toLocaleString()}</div>
       <div className="mt-3">
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
           <div
@@ -141,6 +142,8 @@ export default function Dashboard() {
     }
   }, [summary])
 
+  const animatedTotal = useCountUp(stats?.totalDec ?? 0)
+
   const topAttacks = useMemo(
     () => [...attacks].sort((a, b) => b.count - a.count).slice(0, 8),
     [attacks],
@@ -154,7 +157,16 @@ export default function Dashboard() {
       </div>
     )
   if (!summary || !stats)
-    return <div className="text-slate-400">Loading dashboard…</div>
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <CardSkeleton key={i} lines={3} />
+          ))}
+        </div>
+        <PageLoader label="Loading dashboard…" />
+      </div>
+    )
 
   return (
     <div className="space-y-6">
@@ -250,7 +262,7 @@ export default function Dashboard() {
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-2xl font-bold tabular-nums">{stats.totalDec.toLocaleString()}</span>
+              <span className="text-2xl font-bold tabular-nums">{animatedTotal.toLocaleString()}</span>
               <span className="text-[10px] uppercase tracking-widest text-slate-500">decisions</span>
             </div>
           </div>
